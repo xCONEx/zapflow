@@ -76,6 +76,9 @@ export function validatePasswordStrength(password) {
 }
 
 function getClientIp(req) {
+  // req.ip respeita o 'trust proxy' do Express. Ler o primeiro item do
+  // X-Forwarded-For deixava qualquer um trocar de "IP" a cada tentativa e
+  // driblar o limite de login.
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
@@ -211,6 +214,8 @@ function createRateLimiter({ windowMs, max }) {
 
 const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
 const apiRateLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 400 });
+// O /mcp fica fora da /api; sem limite, dava para testar tokens sem parar.
+export const mcpRateLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 120 });
 
 // --- Security Headers Middleware ---
 export function securityHeadersMiddleware(req, res, next) {
@@ -253,10 +258,20 @@ function isAllowedOrigin(origin, req) {
         if (new URL(configuredUrl).origin === u.origin) return true;
       } catch {}
     }
-    const h = u.hostname.toLowerCase();
-    if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
-    if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(h)) return true;
+    // Antes também liberava qualquer origem em localhost ou rede privada: qualquer outro app
+    // ou página nessas origens lia a API e mandava POST com a sessão do admin.
+    // Acesso pela rede local continua funcionando, porque a origem é o mesmo host da requisição.
     return false;
+  } catch {
+    return false;
+  }
+}
+
+// Origem cadastrada em algum site ativo do Rastreamento (campo "origens permitidas").
+function isTrackingSiteOrigin(origin) {
+  try {
+    const rows = db.prepare('SELECT allowed_origins FROM tracking_sites WHERE active = 1').all();
+    return rows.some((r) => String(r.allowed_origins || '').split(/[,\s]+/).includes(origin));
   } catch {
     return false;
   }
@@ -264,6 +279,18 @@ function isAllowedOrigin(origin, req) {
 
 export function strictCorsMiddleware(req, res, next) {
   const origin = req.headers.origin;
+  // /t/collect recebe eventos do SDK instalado nos sites dos clientes (outra origem). Sem estes
+  // cabeçalhos o navegador barra o envio. Só para origens cadastradas, e sem cookie (sem credenciais):
+  // a rota é pública e não dá acesso ao painel.
+  if (req.path === '/t/collect' && origin && isTrackingSiteOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-ZapFlow-Signature, X-ZapFlow-Timestamp');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    return next();
+  }
   if (origin && isAllowedOrigin(origin, req)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -328,8 +355,9 @@ export function requireAuthMiddleware(req, res, next) {
 
   // Check API rate limit on all API requests
   return apiRateLimiter(req, res, () => {
-    // 1) Bearer API Key / MCP token (stateless, no CSRF needed)
-    if (verifyBearerToken(req)) {
+    // 1) Bearer API Key / MCP token (stateless, no CSRF needed) — só na API pública /api/v1.
+    // Antes valia em toda a /api: um token de integração vazado virava acesso de admin.
+    if (path.startsWith('/api/v1/') && verifyBearerToken(req)) {
       req.authType = 'bearer';
       return next();
     }
@@ -382,6 +410,16 @@ export function announceSetupCode() {
 
 // --- Register Auth Routes ---
 export function registerAuthRoutes(app) {
+  // Estas rotas são registradas antes do requireAuthMiddleware, então
+  // req.authUser ainda não existe aqui: lê a sessão direto do cookie.
+  app.use('/api/auth', (req, _res, next) => {
+    if (!req.authUser) {
+      const user = getSessionUser(req);
+      if (user) req.authUser = user;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });

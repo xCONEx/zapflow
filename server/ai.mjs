@@ -550,7 +550,7 @@ export async function callBYOK({
   }
 }
 
-// live = mensagem real do WhatsApp: sem resposta da IA, nada é enviado. O texto reserva é só para simulação.
+// live = mensagem real do WhatsApp: o texto reserva sai sem os avisos internos de configuração.
 export async function processIncomingMessage(contactId, text, { live = false } = {}) {
   const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(contactId);
   if (!contact) return null;
@@ -688,13 +688,19 @@ ${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
   });
 
   let replyText = res.text?.trim();
-  if (!replyText && live) return null;
   if (!replyText) {
     // Clean deterministic fallback when user hasn't pasted an API key yet
     if (packInsight) {
       replyText = `${packInsight}\n\n(Dica: conecte sua chave de IA na aba Conexões para respostas 100% personalizadas pelo agente ${chosenAgent?.name || 'IA'}.)`;
     } else if (/pre[çc]o|valor|proposta|quanto/i.test(text)) {
-      const rec = products[0];
+      // Mesma regra do resumo do catálogo: não oferecer insumo, item pausado ou sem estoque.
+      const canOffer = (p) =>
+        p.item_type !== 'raw_material' &&
+        p.availability !== 'paused' &&
+        (p.production_capacity
+          ? p.production_capacity.unlimited || p.production_capacity.producibleUnits > 0
+          : !p.track_stock || (p.available_stock ?? 0) > 0);
+      const rec = products.find(canOffer);
       replyText = rec
         ? `Perfeito, ${contact.name.split(' ')[0]}! Pelo que você me contou, o que melhor encaixa é "${rec.name}" (R$ ${rec.price}). Quer que eu já te envie a proposta detalhada ou prefere alinhar numa call rápida no Meet?`
         : 'Perfeito! Me conta rapidinho qual seu objetivo principal para eu te passar a melhor opção.';
@@ -702,6 +708,8 @@ ${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
       replyText = `Recebido, ${contact.name.split(' ')[0]}! Anotei tudo aqui no seu histórico. Me diz qual é a sua maior prioridade hoje para eu te indicar o melhor caminho? (Configure sua chave BYOK em Conexões para ativar o LLM ao vivo.)`;
     }
   }
+
+  if (live && !res.text?.trim()) replyText = replyText.replace(/\s*\((?:Dica: conecte|Configure sua chave)[^)]*\)/g, '').trim();
 
   // Lightweight live dossier enrichment (works with or without API key)
   const nextDossier = {

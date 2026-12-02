@@ -4,6 +4,9 @@ import path from 'node:path';
 import { db, getSetting, uid, DB_PATH } from './db.mjs';
 import { hashPassword, validatePasswordStrength } from './auth-security.mjs';
 import { saveMedia, mediaPath, isInline, baseMime, LABELS, MAX_OUTBOUND } from './media.mjs';
+import { pauseAutomation } from './inbound.mjs';
+import path_ from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SESSION_IDLE_MS = 7 * 24 * 60 * 60 * 1000; // atendimento parado há mais que isso pergunta de novo
 const ASK_AGAIN_MS = 24 * 60 * 60 * 1000;
@@ -49,6 +52,20 @@ db.exec(`
 `);
 
 const nowIso = () => new Date().toISOString();
+const DATA = path_.resolve(path_.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const MIME_BY_EXT = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', mp4: 'video/mp4', pdf: 'application/pdf' };
+
+// Anexo de uma mensagem: o nosso formato (meta.media) ou o do atendimento padrão (imageUrl, audioUrl...).
+function attachmentOf(meta) {
+  if (meta.media) return { ...meta.media, path: mediaPath(meta.media.file) };
+  const found = [['imageUrl', 'image'], ['audioUrl', 'audio'], ['videoUrl', 'video'], ['fileUrl', 'document']].find(([key]) => meta[key]);
+  if (!found) return null;
+  const url = String(meta[found[0]]);
+  const file = path_.basename(url);
+  const mime = MIME_BY_EXT[path_.extname(file).slice(1)] || 'application/octet-stream';
+  const dir = url.startsWith('/api/audio/') ? 'audio' : 'media';
+  return { type: found[1], mime, name: meta.fileName || file, path: dir === 'media' ? mediaPath(file) : path_.join(DATA, dir, file) };
+}
 const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
 
 export const activeCompanies = () => db.prepare('SELECT * FROM companies WHERE active = 1 ORDER BY created_at, rowid').all();
@@ -217,7 +234,8 @@ export function registerCompanyRoutes(app, { sendText, sendMedia }) {
     return res.json({
       messages: rows.map(({ meta_json, seq, ...row }) => {
         const meta = JSON.parse(meta_json || '{}');
-        const media = meta.media && { type: meta.media.type, name: meta.media.name, url: `/api/company-inbox/media/${row.id}` };
+        const found = attachmentOf(meta);
+        const media = found && { type: found.type, name: found.name, url: `/api/company-inbox/media/${row.id}` };
         return { ...row, media: media || null, mediaError: meta.mediaError || null };
       }),
     });
@@ -226,13 +244,13 @@ export function registerCompanyRoutes(app, { sendText, sendMedia }) {
   // O arquivo só sai para quem tem acesso à empresa dona da mensagem.
   app.get('/api/company-inbox/media/:id', (req, res) => {
     const row = db.prepare('SELECT company_id, meta_json FROM messages WHERE id = ?').get(req.params.id);
-    const media = row && JSON.parse(row.meta_json || '{}').media;
+    const media = row && attachmentOf(JSON.parse(row.meta_json || '{}'));
     if (!media) return fail(res, 404, 'Arquivo não encontrado.');
     if (!access(req, res, row.company_id)) return;
     res.setHeader('Content-Type', isInline(media.mime) ? media.mime : 'application/octet-stream');
     res.setHeader('Content-Disposition', `${isInline(media.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(media.name)}`);
     res.setHeader('Cache-Control', 'private, no-store');
-    return res.sendFile(mediaPath(media.file), { dotfiles: 'allow' }, (err) => err && !res.headersSent && fail(res, 404, 'Arquivo não encontrado.'));
+    return res.sendFile(media.path, { dotfiles: 'allow' }, (err) => err && !res.headersSent && fail(res, 404, 'Arquivo não encontrado.'));
   });
 
   app.post('/api/company-inbox/send', async (req, res) => {
@@ -265,6 +283,7 @@ export function registerCompanyRoutes(app, { sendText, sendMedia }) {
       "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at, company_id) VALUES (?, ?, 'human', ?, ?, ?, ?, ?)"
     ).run(uid('msg'), contact.id, req.authUser.name, text || LABELS[media.type], JSON.stringify({ ...wa, ...(media ? { media } : {}) }), now, companyId);
     db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
+    pauseAutomation(contact.id); // atendente assumiu: a IA não responde por cima
     return res.json({ ok: true, sent: Boolean(wa?.sent), reason: wa?.reason || null });
   });
 

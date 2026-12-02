@@ -194,6 +194,24 @@ export function setSetting(key, value) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, serialized);
 }
 
+// Data "YYYY-MM-DD" no fuso da operação. O servidor costuma rodar em UTC, e
+// toISOString().slice(0, 10) vira o dia seguinte a partir das 21h de Brasília.
+// O fuso é o configurado em Conexões → Agenda (o mesmo da agenda); padrão: São Paulo.
+export const OPERATION_TZ = 'America/Sao_Paulo';
+export function operationTimezone() {
+  const tz = getSetting('google_calendar_config', {})?.automation?.timezone;
+  try {
+    if (tz) {
+      new Intl.DateTimeFormat('en-US', { timeZone: tz });
+      return tz;
+    }
+  } catch {}
+  return OPERATION_TZ;
+}
+export function localDate(d = new Date()) {
+  return new Date(d).toLocaleDateString('en-CA', { timeZone: operationTimezone() });
+}
+
 export function uid(prefix = 'id') {
   return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
 }

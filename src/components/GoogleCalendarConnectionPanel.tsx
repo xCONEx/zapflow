@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, Copy, ExternalLink, RefreshCw, Unlink } from 'lucide-react';
 import type { GoogleCalendarStatus } from '../types';
 import { emitZapFlowSync } from '../lib/liveSync';
+import { copyToClipboard } from '../lib/clipboard';
 
 interface Props {
   initialStatus?: GoogleCalendarStatus;
@@ -264,9 +265,9 @@ export function GoogleCalendarConnectionPanel({ initialStatus, refreshBootstrap,
         <button
           type="button"
           className="btn btn-quieto"
-          onClick={() => {
-            navigator.clipboard.writeText(redirectUri || status?.redirectUri || '');
-            onToast('Redirect URI copiada');
+          onClick={async () => {
+            const ok = await copyToClipboard(redirectUri || status?.redirectUri || '');
+            onToast(ok ? 'Redirect URI copiada' : 'Não foi possível copiar');
           }}
         >
           <Copy size={13} /> Copiar

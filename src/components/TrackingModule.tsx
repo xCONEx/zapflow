@@ -38,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChannelTag, brl, channelOf, cleanName, fmtPhone, initials } from './origin';
+import { copyToClipboard } from '../lib/clipboard';
 
 type SubTab = 'visao' | 'campanhas' | 'jornadas' | 'atribuicao' | 'importacoes' | 'instalacao';
 type CreateMode = 'choose' | 'connect' | 'import' | 'track' | 'manual';
@@ -328,8 +329,11 @@ export function TrackingModule({
     if (sub === 'atribuicao') loadAttrCompare();
   }, [sub, windowDays]);
 
-  const copyText = (text: string, key: string) => {
-    navigator.clipboard?.writeText(text);
+  const copyText = async (text: string, key: string) => {
+    if (!(await copyToClipboard(text))) {
+      toast('Não foi possível copiar.');
+      return;
+    }
     setCopiedKey(key);
     toast('Copiado.');
     window.setTimeout(() => setCopiedKey(''), 1600);

@@ -4,7 +4,7 @@
 // Conversas, Agenda, Rastreamento, Catálogo e Financeiro 3.0.
 // ============================================================================
 
-import { db, getSetting } from './db.mjs';
+import { db, getSetting, localDate } from './db.mjs';
 import { computeFinancialOverview } from './finance-v3.mjs';
 import { getTrackingHealth, detectRevenueLeakage } from './tracking-v3.mjs';
 
@@ -12,9 +12,7 @@ const CLOSED_STAGE_IDS = new Set(['fechado', 'ganho', 'won', 'concluido']);
 const LOST_STAGE_IDS = new Set(['perdido', 'lost', 'cancelado', 'descartado']);
 
 function isoDateDaysAgo(daysAgo) {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().slice(0, 10);
+  return localDate(Date.now() - daysAgo * 86400_000);
 }
 
 function safeTableCount(sql, ...params) {
@@ -41,7 +39,7 @@ export function computeUnifiedMetrics({
   googleCalendarStatus = null,
 } = {}) {
   const windowDays = Math.max(1, Math.min(365, Number(days) || 30));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   const sinceIso = `${isoDateDaysAgo(windowDays)}T00:00:00.000Z`;
 
   // 1. Financeiro 3.0 (fonte oficial financeira)
@@ -91,7 +89,7 @@ export function computeUnifiedMetrics({
   const ordersTotalBrl = Number(
     validOrders.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0).toFixed(2)
   );
-  const ordersToday = validOrders.filter((o) => String(o.created_at || '').startsWith(today));
+  const ordersToday = validOrders.filter((o) => o.created_at && localDate(o.created_at) === today);
   const ordersTodayBrl = Number(
     ordersToday.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0).toFixed(2)
   );

@@ -10,6 +10,8 @@ const { db, getSetting, setSetting } = await import('../server/db.mjs');
 await import('../server/index.mjs');
 const { handleInboundMessage } = await import('../server/inbound.mjs');
 setSetting('ai_config', { ...getSetting('ai_config', {}), autoReply: false });
+// a pausa por resposta humana tem teste próprio; aqui o que se testa é o roteamento
+setSetting('auto_reply_rules', { humanPauseHours: 0, aiDebounceSec: 0 });
 await new Promise((r) => setTimeout(r, 300));
 
 const BASE = 'http://127.0.0.1:4992';
@@ -100,6 +102,7 @@ assert.equal(companyOf('voltei'), null);
 console.log('ok atendimento parado pergunta de novo');
 
 setSetting('ai_config', { ...getSetting('ai_config', {}), autoReply: true, apiKey: '' });
+setSetting('auto_reply_rules', { aiDebounceSec: 0, humanPauseHours: 0 });
 send.length = 0;
 await inbound('5500000000030', 'quero orçar um casamento');
 assert.ok(send.every((t) => !/BYOK|Conexões/.test(t)), 'cliente não recebe aviso de configuração');

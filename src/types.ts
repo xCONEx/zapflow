@@ -89,6 +89,8 @@ export interface Contact {
   origin_at?: string;
   sort_order?: number;
   updated_at?: string;
+  /** Até quando regras e IA ficam pausadas neste contato (atendente assumiu). */
+  ai_paused_until?: string | null;
 }
 
 export interface ChatMessage {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getSetting, setSetting, uid } from './db.mjs';
-import { getWebhookSecret } from './webhook-security.mjs';
+import { getWebhookToken } from './whatsapp-dispatcher.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -794,7 +794,7 @@ function buildConnectionsSummary(deps, req) {
     resumo[g.id] = { ativo, provedores };
   }
 
-  const generic = `${base}/api/whatsapp/webhook?secret=${getWebhookSecret()}`;
+  const generic = `${base}/api/whatsapp/webhook?token=${getWebhookToken()}`;
   const webhooks = {
     mercadopago: [`${base}/api/webhooks/mercadopago`],
     stripe: [`${base}/api/webhooks/stripe`],

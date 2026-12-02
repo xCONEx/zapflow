@@ -114,7 +114,8 @@ function buildOverview(days) {
   const clicks = db.prepare('SELECT * FROM tracking_clicks WHERE created_at >= ? ORDER BY created_at ASC').all(sinceIso).map((r) => ({ ...r }));
   const allClicks = db.prepare('SELECT link_id, contact_id FROM tracking_clicks').all().map((r) => ({ ...r }));
   const contacts = db.prepare('SELECT * FROM contacts').all().map((r) => ({ ...r }));
-  const orders = db.prepare('SELECT * FROM orders').all().map((r) => ({ ...r }));
+  // Pedido cancelado não é venda: não entra em receita nem conta o lead como ganho.
+  const orders = db.prepare("SELECT * FROM orders WHERE op_stage != 'cancelado'").all().map((r) => ({ ...r }));
   const ordersByContact = new Map();
   for (const o of orders) {
     if (!o.contact_id) continue;
@@ -523,7 +524,8 @@ export function registerTrackingRoutes(app, { getConnectedNumber } = {}) {
 
   app.get('/api/customers/export.csv', (_req, res) => {
     const contacts = db.prepare('SELECT * FROM contacts ORDER BY created_at DESC').all().map((r) => ({ ...r }));
-    const orders = db.prepare('SELECT * FROM orders').all().map((r) => ({ ...r }));
+    // Pedido cancelado não entra na contagem de pedidos nem na receita do cliente.
+    const orders = db.prepare("SELECT * FROM orders WHERE op_stage != 'cancelado'").all().map((r) => ({ ...r }));
     const byContact = new Map();
     for (const o of orders) if (o.contact_id) (byContact.get(o.contact_id) || byContact.set(o.contact_id, []).get(o.contact_id)).push(o);
     const head = ['Nome', 'Telefone', 'E-mail', 'CPF/CNPJ', 'Cidade', 'Etapa', 'Pedidos', 'Receita', 'Origem', 'Mídia', 'Campanha', 'Cliente desde'];

@@ -9,6 +9,9 @@ process.env.ZAPFLOW_TEST_MEMORY = '1';
 
 import assert from 'node:assert/strict';
 
+// Máquina num fuso diferente do da agenda (America/Sao_Paulo): pega horário calculado no fuso errado.
+process.env.TZ = 'Asia/Tokyo';
+
 const { db, DB_PATH, uid } = await import('../server/db.mjs');
 if (DB_PATH !== ':memory:') {
   throw new Error(`Abortado: teste isolado exige DB_PATH === ':memory:', recebido: ${DB_PATH}`);

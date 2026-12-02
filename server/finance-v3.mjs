@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { db, uid } from './db.mjs';
+import { db, localDate, uid } from './db.mjs';
 import {
   fromCents,
   getAgentProfitability,
@@ -391,12 +391,16 @@ export function createFinancialEntry(payload = {}, { actor = 'owner' } = {}) {
   const currency = String(payload.currency || 'BRL').toUpperCase();
   const fx = payload.fx_rate ? Number(payload.fx_rate) : getFxRate(currency)?.rate || 1;
   const origCents = payload.amount_cents !== undefined ? Math.round(Number(payload.amount_cents)) : toCents(payload.amount || 0);
-  if (origCents <= 0) throw new Error('O valor do lançamento deve ser maior que zero.');
+  if (!(origCents > 0)) throw new Error('O valor do lançamento deve ser maior que zero.');
   const amountCents = currency === 'BRL' ? origCents : Math.round(origCents * fx);
 
   const discountCents = payload.discount_cents !== undefined ? Math.round(Number(payload.discount_cents)) : toCents(payload.discount || 0);
   const feeCents = payload.fee_cents !== undefined ? Math.round(Number(payload.fee_cents)) : toCents(payload.fee || 0);
   const taxCents = payload.tax_cents !== undefined ? Math.round(Number(payload.tax_cents)) : toCents(payload.tax || 0);
+  for (const [label, cents] of [['Desconto', discountCents], ['Taxa', feeCents], ['Imposto', taxCents]]) {
+    if (!(cents >= 0)) throw new Error(`${label} não pode ter valor negativo.`);
+  }
+  if (discountCents > amountCents) throw new Error('O desconto não pode ser maior que o valor do lançamento.');
 
   const installments = Math.max(1, Math.min(60, Math.round(Number(payload.installments || 1))));
   const recurrenceRule = ['none', 'weekly', 'monthly', 'quarterly', 'yearly'].includes(payload.recurrence_rule) ? payload.recurrence_rule : 'none';
@@ -404,7 +408,7 @@ export function createFinancialEntry(payload = {}, { actor = 'owner' } = {}) {
     recurrenceRule !== 'none' && installments === 1 ? Math.max(1, Math.min(24, Math.round(Number(payload.recurrence_count || 3)))) : installments;
 
   const now = new Date().toISOString();
-  const today = now.slice(0, 10);
+  const today = localDate();
   const baseCompetence = String(payload.competence_date || today).slice(0, 10);
   const baseDue = String(payload.due_date || baseCompetence).slice(0, 10);
   const accountId = payload.account_id || 'acc_main';
@@ -528,8 +532,9 @@ export function registerEntryPayment(entryId, { amount, amount_cents, account_id
   const netTarget = Math.max(0, Number(cur.amount_cents) - Number(cur.discount_cents));
   const remaining = Math.max(0, netTarget - Number(cur.paid_cents));
   const payCents = amount_cents !== undefined ? Math.round(Number(amount_cents)) : amount !== undefined && amount !== '' ? toCents(amount) : remaining;
-  if (payCents <= 0) throw new Error('Informe um valor de pagamento maior que zero.');
-  if (payCents > remaining && remaining > 0) {
+  if (remaining === 0) throw new Error('Este lançamento já está quitado.');
+  if (!(payCents > 0)) throw new Error('Informe um valor de pagamento maior que zero.');
+  if (payCents > remaining) {
     throw new Error(`Valor (R$ ${(payCents / 100).toFixed(2)}) excede o saldo em aberto (R$ ${(remaining / 100).toFixed(2)}).`);
   }
 
@@ -669,7 +674,7 @@ export function createContract(payload = {}, { actor = 'owner' } = {}) {
           : totalCents;
   const finalTotalCents = totalCents > 0 ? totalCents : recurringCents * installments;
   const now = new Date().toISOString();
-  const startDate = String(payload.start_date || now.slice(0, 10)).slice(0, 10);
+  const startDate = String(payload.start_date || localDate()).slice(0, 10);
   const dueDay = Math.max(1, Math.min(28, Math.round(Number(payload.due_day || Number(startDate.slice(8, 10)) || 10))));
   const endDate =
     payload.end_date ||
@@ -747,7 +752,7 @@ export function generateContractEntries(contractId, { actor = 'owner' } = {}) {
   const baseCents = useRecurring ? ctr.recurring_cents : Math.floor(ctr.total_cents / n);
   const remCents = useRecurring ? 0 : ctr.total_cents - baseCents * n;
   const now = new Date().toISOString();
-  const today = now.slice(0, 10);
+  const today = localDate();
   const groupId = n > 1 ? uid('cgrp') : null;
   const created = [];
 
@@ -799,8 +804,8 @@ export function listContracts() {
   const suppliers = new Map(db.prepare('SELECT id, name FROM suppliers').all().map((s) => [s.id, s.name]));
   const projects = new Map(db.prepare('SELECT id, name FROM fin_cost_centers').all().map((p) => [p.id, p.name]));
   const today = new Date();
-  const in30Days = new Date(today.getTime() + 30 * 86400_000).toISOString().slice(0, 10);
-  const todayStr = today.toISOString().slice(0, 10);
+  const in30Days = localDate(today.getTime() + 30 * 86400_000);
+  const todayStr = localDate(today);
 
   return contracts.map((c) => {
     const entries = db.prepare("SELECT status, amount_cents, paid_cents, due_date FROM fin_entries WHERE contract_id = ? AND status != 'canceled'").all(c.id);
@@ -858,7 +863,7 @@ export function createProjectOrCostCenter(payload = {}, { actor = 'owner' } = {}
 export function getProjectProfitability({ days = 90 } = {}) {
   const projects = db.prepare('SELECT * FROM fin_cost_centers ORDER BY created_at DESC').all();
   const contacts = new Map(db.prepare('SELECT id, name FROM contacts').all().map((c) => [c.id, c.name]));
-  const since = new Date(Date.now() - Math.max(1, Number(days) || 90) * 86400_000).toISOString().slice(0, 10);
+  const since = localDate(Date.now() - Math.max(1, Number(days) || 90) * 86400_000);
 
   // Despesas compartilhadas explícitas (is_shared = 1) — só rateadas para projetos com regra != 'direct'
   const sharedExpensesCents =
@@ -1058,9 +1063,9 @@ export function getClientProfitability({ days = 90 } = {}) {
 export function computeFinancialOverview({ days = 30, period = 'monthly' } = {}) {
   const win = Math.max(1, Math.min(365, Number(days) || 30));
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-  const sinceDate = new Date(now.getTime() - win * 86400_000).toISOString().slice(0, 10);
-  const futureDate = new Date(now.getTime() + win * 86400_000).toISOString().slice(0, 10);
+  const todayStr = localDate(now);
+  const sinceDate = localDate(now.getTime() - win * 86400_000);
+  const futureDate = localDate(now.getTime() + win * 86400_000);
 
   // Atualiza status vencidos automaticamente (pending/partial com due_date < hoje)
   db.prepare("UPDATE fin_entries SET status = 'overdue' WHERE status IN ('pending','partial') AND due_date < ?").run(todayStr);
@@ -1302,7 +1307,7 @@ function parseDateIso(raw) {
   if (br) return `${br[3]}-${br[2]}-${br[1]}`;
   const ofx = s.match(/^(\d{4})(\d{2})(\d{2})/);
   if (ofx) return `${ofx[1]}-${ofx[2]}-${ofx[3]}`;
-  return new Date().toISOString().slice(0, 10);
+  return localDate();
 }
 
 function parseOfxTransactions(text) {
@@ -1546,8 +1551,8 @@ export function revertFinanceImport(importId, { actor = 'owner' } = {}) {
 // ============================================================================
 export function getFinancialForecast({ horizonDays = 30 } = {}) {
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
-  const horizonStr = new Date(now.getTime() + Math.max(7, Number(horizonDays) || 30) * 86400_000).toISOString().slice(0, 10);
+  const todayStr = localDate(now);
+  const horizonStr = localDate(now.getTime() + Math.max(7, Number(horizonDays) || 30) * 86400_000);
 
   const scheduledInCents =
     db
@@ -1650,9 +1655,9 @@ export function getCostOptimization({ days = 30 } = {}) {
 export function compareFinancialPeriods({ days = 30 } = {}) {
   const win = Math.max(7, Math.min(180, Number(days) || 30));
   const now = Date.now();
-  const curStart = new Date(now - win * 86400_000).toISOString().slice(0, 10);
-  const prevStart = new Date(now - win * 2 * 86400_000).toISOString().slice(0, 10);
-  const today = new Date(now).toISOString().slice(0, 10);
+  const curStart = localDate(now - win * 86400_000);
+  const prevStart = localDate(now - win * 2 * 86400_000);
+  const today = localDate(now);
 
   const sumWindow = (from, to) => {
     const inc =

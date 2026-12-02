@@ -40,6 +40,7 @@ import { ThemeSettingsTab } from './ThemeSettingsTab';
 import { CheckoutView, SALES_PLATFORMS, type SalesPlatform } from './CheckoutView';
 import { GoogleCalendarConnectionPanel } from './GoogleCalendarConnectionPanel';
 import { emitZapFlowSync } from '../lib/liveSync';
+import { copyToClipboard } from '../lib/clipboard';
 
 export type SystemSubTab = 'provedores' | 'chaves' | 'configuracoes' | 'travas' | 'tema';
 
@@ -267,6 +268,14 @@ export function ConnectionsHub({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // URL do webhook com o token secreto (sem o token o servidor recusa a mensagem).
+  const [webhookUrl, setWebhookUrl] = useState('');
+  useEffect(() => {
+    fetch('/api/whatsapp/webhook-info')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info) => info?.token && setWebhookUrl(`${window.location.origin}${info.path}?token=${info.token}`))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (initialGroup && groups.some((g) => g.id === initialGroup)) {
@@ -370,12 +379,7 @@ export function ConnectionsHub({
   }, [activeGroup, activeProvider, resumo]);
 
   const copyText = async (text: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      onToast(`${label} copiado`);
-    } catch {
-      onToast('Não foi possível copiar');
-    }
+    onToast((await copyToClipboard(text)) ? `${label} copiado` : 'Não foi possível copiar');
   };
 
   // --- Connection Actions ---
@@ -931,18 +935,24 @@ export function ConnectionsHub({
             )}
 
             {/* Official Meta Cloud API Webhook Helper */}
-            {activeGroup.id === 'whatsapp' && activeProvider.id === 'meta' && (
+            {activeGroup.id === 'whatsapp' && activeProvider.id !== 'baileys' && (
               <div className="sys-native-box">
                 <div className="sys-native-row">
                   <div>
-                    <strong>Webhook oficial da Meta (Cloud API)</strong>
-                    <p>Cadastre esta URL no Meta for Developers (WhatsApp → Configuração → Webhook) usando o mesmo Verify Token abaixo.</p>
-                    <p className="mono" style={{ marginTop: 4 }}>{`${window.location.origin}/api/whatsapp/webhook`}</p>
+                    <strong>URL do webhook ({activeProvider.nome})</strong>
+                    <p>
+                      {activeProvider.id === 'meta'
+                        ? 'Cadastre esta URL no Meta for Developers (WhatsApp → Configuração → Webhook) usando o mesmo Verify Token abaixo.'
+                        : 'Cadastre esta URL como webhook de mensagens recebidas no seu gateway.'}{' '}
+                      Ela tem um token secreto: não publique.
+                    </p>
+                    <p className="mono" style={{ marginTop: 4, wordBreak: 'break-all' }}>{webhookUrl || 'Carregando…'}</p>
                   </div>
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => copyText(`${window.location.origin}/api/whatsapp/webhook`, 'URL do Webhook Meta')}
+                    disabled={!webhookUrl}
+                    onClick={() => copyText(webhookUrl, 'URL do webhook')}
                   >
                     <Copy size={14} /> Copiar Webhook
                   </button>

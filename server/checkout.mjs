@@ -3,7 +3,6 @@
 import crypto from 'node:crypto';
 import { db, uid } from './db.mjs';
 import { activeCompanies, getCompany, getRouting, claimRouting } from './companies.mjs';
-import { registerWebhookFailure } from './webhook-security.mjs';
 import { encryptSecret, decryptSecret } from './garimpo-system.mjs';
 
 const PROVIDERS = ['cakto', 'kiwify', 'hotmart'];
@@ -48,6 +47,17 @@ function readConfig(companyId) {
   };
 }
 export const paymentLinks = (companyId) => readConfig(companyId).links;
+
+const failures = new Map(); // ip -> recusas no último minuto
+function registerWebhookFailure(req) {
+  const ip = req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const recent = (failures.get(ip) || []).filter((ts) => now - ts < 60_000);
+  recent.push(now);
+  failures.set(ip, recent.slice(-21));
+  if (failures.size > 5000) failures.clear();
+  return recent.length > 20;
+}
 
 function safeEqual(a, b) {
   const x = Buffer.from(String(a || ''));

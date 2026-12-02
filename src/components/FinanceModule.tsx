@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { CashflowPillChart, HorizontalRankBars, RadialSegmentedGauge } from './FinanceCharts';
 import { emitZapFlowSync, subscribeZapFlowSync } from '../lib/liveSync';
+import { copyToClipboard } from '../lib/clipboard';
 
 type FinSubTab = 'visao' | 'fluxo' | 'lancamentos' | 'contratos' | 'ia' | 'rentabilidade' | 'fechamento';
 type DrawerKind =
@@ -1236,7 +1237,7 @@ export function FinanceModule({
                     type="button"
                     className="btn"
                     onClick={() => {
-                      navigator.clipboard?.writeText(lastGeneratedPix.brCode);
+                      void copyToClipboard(lastGeneratedPix.brCode);
                       toast('Pix Copia e Cola copiado.');
                     }}
                   >
@@ -1301,7 +1302,7 @@ export function FinanceModule({
                               const out = await r.json();
                               if (out.ok) {
                                 toast(out.sentViaWhatsApp ? `Pedido enviado para ${out.supplier}!` : `Pedido montado para ${out.supplier} (copiado).`);
-                                if (!out.sentViaWhatsApp && out.message) navigator.clipboard?.writeText(out.message);
+                                if (!out.sentViaWhatsApp && out.message) void copyToClipboard(out.message);
                               }
                             }}
                           >

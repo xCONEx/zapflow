@@ -25,6 +25,7 @@ import {
 import { LeadOpsMap, type OpsAction, type OpsEntities, type OpsMatch } from './LeadOpsMap';
 import { ZapFlowLogo } from './ZapFlowLogo';
 import { ConsultMindMap } from './ConsultMindMap';
+import { copyToClipboard } from '../lib/clipboard';
 
 type Source = { name?: string; toolId?: string; ms?: number; note?: string };
 
@@ -270,9 +271,15 @@ function isFreshBoardIntent(intent?: string, entities?: OpsEntities) {
   return /dossier_|cnpj|dominio|datajud|process|who_is/.test(i);
 }
 
+// A resposta mistura dados do CRM (nome de perfil e mensagens de clientes do WhatsApp):
+// escapa o HTML antes de aplicar o markdown, senão um nome como <img onerror=...> vira script.
+function escapeHtml(text: string) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function renderAnswer(text: string) {
   return text.split('\n').map((line, i) => {
-    const html = line
+    const html = escapeHtml(line)
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/_(.+?)_/g, '<em>$1</em>');
@@ -731,12 +738,7 @@ export function ConsultChat({
 
   const runAction = async (action: OpsAction) => {
     if (action.kind === 'copy' && action.value) {
-      try {
-        await navigator.clipboard.writeText(action.value);
-        showNotice('Copiado');
-      } catch {
-        showNotice('Falha ao copiar');
-      }
+      showNotice((await copyToClipboard(action.value)) ? 'Copiado' : 'Falha ao copiar');
       if (action.wa) window.open(action.wa, '_blank', 'noopener');
       return;
     }
@@ -869,12 +871,7 @@ export function ConsultChat({
           /dossier_|cnpj|dominio|datajud|process/.test(String(out.intent || '')));
 
       if (out.copyValue) {
-        try {
-          await navigator.clipboard.writeText(String(out.copyValue));
-          showNotice('Copiado');
-        } catch {
-          /* ignore */
-        }
+        if (await copyToClipboard(String(out.copyValue))) showNotice('Copiado');
         if (out.wa) window.open(out.wa, '_blank', 'noopener');
       }
 

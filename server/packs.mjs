@@ -1,3 +1,4 @@
+import { safeFetch } from './net-guard.mjs';
 // Pacotes de Superpoderes por Nicho (Advogado DataJud CNJ, Nutri, Agência/Site, Loja/Estoque, Imobiliária, Infoprodutor)
 
 export const NICHE_PACKS = [
@@ -150,8 +151,8 @@ export async function auditLeadWebsite(rawUrl) {
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
   const started = Date.now();
   try {
-    const res = await fetch(url, {
-      redirect: 'follow',
+    // A URL pode vir de mensagem de cliente: só endereço público, conferindo cada redirecionamento.
+    const { res, url: finalUrl } = await safeFetch(url, {
       headers: { 'User-Agent': 'ZapFlowOS-LeadAuditor/1.0' },
       signal: AbortSignal.timeout(8000),
     });
@@ -159,7 +160,7 @@ export async function auditLeadWebsite(rawUrl) {
     const ms = Date.now() - started;
     const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').replace(/\s+/g, ' ').trim();
     const hasViewport = /name=["']viewport["']/i.test(html);
-    const hasHttps = res.url.startsWith('https://');
+    const hasHttps = finalUrl.startsWith('https://');
     const hasWhatsApp = /wa\.me|api\.whatsapp\.com|whatsapp/i.test(html);
     const hasMetaDesc = /name=["']description["']/i.test(html);
     const issues = [];
@@ -170,7 +171,7 @@ export async function auditLeadWebsite(rawUrl) {
     if (ms > 2200) issues.push(`Carregamento lento (${ms}ms)`);
     return {
       ok: true,
-      url: res.url,
+      url: finalUrl,
       status: res.status,
       loadMs: ms,
       title: title || '(Sem título)',
@@ -178,8 +179,8 @@ export async function auditLeadWebsite(rawUrl) {
       issues,
       pitchHook:
         issues.length > 0
-          ? `Olhei o site (${res.url}) e notei ${issues.length} ponto(s) que derrubam conversão: ${issues.join('; ')}.`
-          : `O site (${res.url}) está rápido (${ms}ms) e com boa base técnica — podemos focar em oferta e funil de WhatsApp.`,
+          ? `Olhei o site (${finalUrl}) e notei ${issues.length} ponto(s) que derrubam conversão: ${issues.join('; ')}.`
+          : `O site (${finalUrl}) está rápido (${ms}ms) e com boa base técnica — podemos focar em oferta e funil de WhatsApp.`,
     };
   } catch (err) {
     return { ok: false, url, error: `Não consegui acessar o site: ${err.message}` };

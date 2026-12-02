@@ -58,8 +58,8 @@
   --info-suave: #ebf3ff;
 
   /* Tipografia geométrica moderna (ZERO serifada) */
-  --fonte-titulo: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --fonte-texto: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --fonte-titulo: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --fonte-texto: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --fonte-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* Raios generosos */
@@ -17846,6 +17846,7 @@ html[data-theme='dark'] .auth-error {
   line-height: 1;
 }
 .wa-chat .msg-foot .wa-check { color: var(--wa-check); }
+.msg-foot .msg-nao-enviada { display: inline-flex; align-items: center; gap: 3px; color: var(--erro); font-weight: 600; }
 .wa-chat .balao .wa-link { color: var(--wa-link); text-decoration: underline; word-break: break-all; }
 
 .wa-selo {
@@ -18132,3 +18133,73 @@ html[data-theme='dark'] .auth-error {
 .emp-form label:has(input[type='checkbox']) { flex-direction: row; align-items: center; }
 .emp-grow { flex: 1; }
 .sys-hub button.sys-group-card, .sys-hub button.sys-provider-card, .emp-item { font-family: inherit; }
+
+/* Enquanto o JS de uma tela é baixado pela primeira vez */
+.tela-carregando { padding: 48px 0; text-align: center; color: var(--tinta-2); }
+
+/* ---------- Celular: conversas e menu ---------- */
+.so-celular {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* Atalhos de Consulta, Agentes, Operação, Configurações e Pedágio: viram uma faixa rolável, como o menu */
+  .sb-rail {
+    display: flex !important;
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .sb-rail-item {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 44px;
+  }
+  .so-celular {
+    display: inline-flex;
+    min-height: 44px;
+  }
+  /* Barra de digitar: o botão de enviar saía da tela */
+  .composer-bar input {
+    min-width: 0;
+  }
+  .composer-ai-audio-label {
+    display: none;
+  }
+  .composer-meta,
+  .composer-meta > div {
+    flex-wrap: wrap;
+  }
+  .composer-meta select {
+    max-width: 100%;
+    min-width: 0;
+  }
+  /* Botão de recolher a barra lateral: não existe barra lateral no celular, e ele empurrava a página para o lado */
+  .sb-mid-toggle {
+    display: none !important;
+  }
+
+  /* Lista e conversa, uma de cada vez, ocupando a altura da tela */
+  .prontuario-grid,
+  .prontuario-grid.sem-ficha {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+    border-radius: 0;
+  }
+  .prontuario-grid:not(.mostra-conversa) .conversa-coluna,
+  .prontuario-grid .ficha-coluna,
+  .prontuario-grid.mostra-conversa .prontuario-lista {
+    display: none;
+  }
+  .prontuario-grid.mostra-conversa {
+    height: calc(100dvh - 16px);
+  }
+  .prontuario-grid.mostra-conversa .conversa-coluna {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+}

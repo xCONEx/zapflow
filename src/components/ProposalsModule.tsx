@@ -28,6 +28,7 @@ import { RingGauge, SegmentBlocks, SparkCurve } from './BentoWidgets';
 import { ProposalA4Editor } from './ProposalA4Editor';
 import { DEFAULT_PROPOSAL_MARGINS, type ProposalMarginsCm } from '../lib/proposal-a4';
 import { getA4Theme, type A4ThemeId } from '../lib/a4-layout-themes';
+import { copyToClipboard } from '../lib/clipboard';
 
 type DocType = 'proposta' | 'contrato' | 'aviso';
 
@@ -411,11 +412,10 @@ export function ProposalsModule({
   };
 
   const copyContent = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyToClipboard(text)) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
+    } else {
       setError('Não foi possível copiar.');
     }
   };

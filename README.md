@@ -65,6 +65,9 @@ O instalador confere o Node.js antes de tudo: se não tiver, instala; se for ant
 
 ## Atualizações
 
+- **02/12/2026 · Atendimento mais humano.** A IA espera o cliente terminar de mandar mensagens seguidas e responde a sequência inteira de uma vez. Quando você responde (pelo ZapFlow, com Pix ou direto do celular), a IA pausa naquele contato; o botão **Pausar IA / Devolver para IA** fica no topo da conversa. Respostas automáticas saem com "digitando..." e uma de cada vez por contato. Áudio (com transcrição, se configurada em Conexões → Transcrição), foto e documento recebidos entram na conversa. Conversas usáveis no celular, telas carregadas sob demanda e fontes servidas pelo próprio ZapFlow. Ideias do [@WalissonVinicius](https://github.com/WalissonVinicius).
+- **02/12/2026 · Auditoria de bugs e segurança.** Webhook do WhatsApp com token (⚠️ quem usa gateway precisa trocar a URL, veja [WhatsApp](#whatsapp)), token de integração que só vale na `/api/v1`, CORS só da própria origem, XSS na Consulta, Pix com txid único e chave normalizada, pagamento acima do saldo bloqueado, estoque certo ao mudar quantidade ou reabrir pedido, "hoje" e agenda no fuso configurado, mensagem repetida ignorada, QR que reconecta sozinho ao reiniciar, WAHA recebendo mensagens, resposta que não saiu marcada como "não enviada" e `npm test` rodando no GitHub. Os achados vieram da auditoria do [@WalissonVinicius](https://github.com/WalissonVinicius) (PRs #2 a #41). Valeu, Walisson!
+- **02/12/2026 · Rodando no servidor.** Botões de copiar (Pix, links, redirect do Google) agora funcionam mesmo abrindo por `http://IP:4180`, o microfone explica quando falta HTTPS, o limite de login não é mais driblado com cabeçalho falso e a imagem Docker importa relatório em PDF. Veja [Num servidor (VPS), use um domínio com HTTPS](#num-servidor-vps-use-um-domínio-com-https).
 - **02/12/2026 · Docker e Dokploy.** O ZapFlow agora sobe com um comando no Docker, ou direto do GitHub no Dokploy, com os dados num volume. A ideia e a primeira versão vieram do [@Isaaccelso](https://github.com/Isaaccelso) no [PR #1](https://github.com/matheusmongarde/zapflow/pull/1). Valeu, Isaac!
 - **02/12/2026 · Instalador.** `instalar.sh` (Mac/Linux) e `instalar.ps1` (Windows) instalam ou atualizam o Node.js sozinhos. E o `npm install` agora avisa com clareza quando o Node é antigo demais.
 
@@ -98,7 +101,9 @@ Duas formas de conectar, em **Configurações → Conexões**:
 
 > ⚠️ **Baileys não é oficial.** Ele imita o WhatsApp Web e não tem aval da Meta: disparo em massa ou automação agressiva pode bloquear o número. Para CRM em produção use a API oficial; o QR serve para testar ou para volume baixo num número secundário.
 
-O mesmo webhook aceita payloads genéricos de Evolution, Z-API, UAZAPI e WAHA.
+O mesmo webhook aceita payloads de Evolution, Z-API, UAZAPI e WAHA.
+
+> 🔐 **O webhook tem token.** Sem a assinatura da Meta, a mensagem só entra se vier com o token secreto (`?token=zwh_...` na URL ou no header `X-ZapFlow-Token`). Copie a URL completa em **Conexões → WhatsApp** e cadastre no seu gateway. **Se você já usava Evolution, Z-API, UAZAPI ou WAHA, troque a URL cadastrada pela nova**, senão as mensagens param de chegar.
 
 **Autenticação do webhook:** a API oficial exige o **App Secret** preenchido em Conexões e a assinatura `X-Hub-Signature-256`. Os provedores genéricos exigem o segredo do ZapFlow: copie a URL com `?secret=...` mostrada em Conexões, ou envie o cabeçalho `X-ZapFlow-Secret`. Pedidos sem isso recebem `401`.
 
@@ -110,6 +115,8 @@ No **Inbox**, o botão do robô 🤖 abre o painel de respostas automáticas. To
 2. **Fora do horário** — avisa quando chega fora do expediente configurado (horário de Brasília), no máximo uma vez a cada N minutos por contato.
 3. **Boas-vindas** — primeira mensagem de um contato novo.
 4. **IA** — se nenhuma regra bloqueou, o agente de IA responde (precisa da chave BYOK).
+
+A IA espera o cliente ficar alguns segundos sem mandar nada (padrão: 8) e responde tudo de uma vez. Quando um atendente responde, regras e IA pausam naquele contato (padrão: 12 horas). As duas coisas se ajustam no mesmo painel. Mensagens que você manda pelo celular entram na conversa só para quem já é contato do CRM: conversa pessoal não vira lead.
 
 Use `{nome}` no texto para o primeiro nome do cliente. As respostas aparecem na conversa com a etiqueta **Resposta automática**; as da IA, com a etiqueta **IA**. API: `GET/POST /api/settings/auto-reply` e `POST /api/settings/auto-reply/test`.
 
@@ -197,15 +204,28 @@ Abra <http://127.0.0.1:4180>. Para parar e iniciar de novo: `docker stop zapflow
 
 - **`/app/data` é obrigatório:** é ali que ficam o banco (`crm.sqlite`), a chave de criptografia, a sessão do WhatsApp, configurações, uploads e áudios. Sem o volume, tudo some a cada deploy.
 - **Conta admin:** no acesso pela rede, a criação pede o código de instalação. Veja em `docker logs zapflow`.
-- **Atrás do proxy do Dokploy ou outro:** defina `TRUST_PROXY=1`, senão todos os visitantes contam como um só no limite de tentativas de login.
 - O container roda sem root (usuário `node`, UID 1000). Em bind mount, dê permissão de escrita para esse UID. Não monte volume em `/app` nem em `/app/server`.
 - Faça backup de `/app/data` antes de atualizar. Para atualizar, faça o redeploy mantendo o mesmo volume.
 
-O servidor usa `HOST=127.0.0.1` (só a própria máquina) e a porta `4180`. Em VPS ou rede local, libere com `HOST=0.0.0.0`; a criação da conta admin por acesso remoto pede o código mostrado no terminal. Se o proxy reverso estiver em outra máquina ou contêiner, defina `TRUST_PROXY=1`.
+O servidor usa `HOST=127.0.0.1` (só a própria máquina) e a porta `4180`. Em VPS ou rede local, libere com `HOST=0.0.0.0`; a criação da conta admin por acesso remoto pede o código mostrado no terminal. Proxy em endereço fora da rede local: `TRUST_PROXY=<ip>`.
 
 ```bash
 HOST=0.0.0.0 PORT=4180 npm start
 ```
+
+### Num servidor (VPS), use um domínio com HTTPS
+
+Abrir o ZapFlow por `http://IP-do-servidor:4180` funciona para dar uma olhada, mas o navegador bloqueia algumas coisas fora do HTTPS:
+
+| Recurso | Por `http://IP:4180` | Por `https://seu-dominio` |
+| --- | --- | --- |
+| Gravar áudio pelo microfone | ❌ o navegador não libera o microfone | ✅ |
+| Google Agenda e Meet | ❌ o Google só aceita redirect em HTTPS (ou `127.0.0.1`) | ✅ cadastre `https://seu-dominio/api/integrations/google-calendar/callback` |
+| Webhook da API oficial da Meta | ❌ a Meta exige HTTPS | ✅ `https://seu-dominio/api/whatsapp/webhook` |
+| Rastreamento em sites externos | ❌ | ✅ |
+| WhatsApp por QR, CRM, IA, Pix | ✅ | ✅ |
+
+Coloque um proxy com HTTPS na frente: o do Dokploy ou Coolify, Caddy (`seu-dominio { reverse_proxy 127.0.0.1:4180 }`) ou Nginx com Let's Encrypt. O ZapFlow lê o `X-Forwarded-Proto` e o `X-Forwarded-For` do proxy quando ele está na mesma máquina ou na rede privada (Docker, Dokploy). Se o seu proxy estiver em outro endereço, informe-o em `TRUST_PROXY` (IP, faixa ou número de saltos).
 
 ### Desenvolvimento
 
@@ -233,6 +253,16 @@ Na primeira vez que abre, o ZapFlow mostra o onboarding, e a criação da conta 
 
 Modelos padrão por provedor: Claude `claude-sonnet-5-5`, OpenAI `gpt-5-mini`, Gemini `gemini-flash-latest`, Grok `grok-4.3`, DeepSeek `deepseek-chat`. Se uma configuração antiga tiver um modelo que o provedor já aposentou (Claude 3.x, Gemini 1.x/2.0, Grok 2/3), o ZapFlow troca sozinho pelo padrão.
 
+### Esqueceu a senha?
+
+No computador ou servidor onde o ZapFlow roda, na pasta do projeto:
+
+```bash
+npm run redefinir-senha
+```
+
+Ele mostra as contas, pede a senha nova (sem mostrar na tela) e encerra as sessões abertas. No Docker: `docker exec -it <container> npm run redefinir-senha`.
+
 ## Configuração das integrações
 
 As conexões são configuradas no próprio ZapFlow, em **Configurações → Conexões**. Chaves de IA, WhatsApp, voz e outros serviços são opcionais e dependem do recurso que se deseja usar.
@@ -254,15 +284,12 @@ O WhatsApp precisa ser pareado com a sessão local. As credenciais OAuth e de pr
 | `npm run build` | Gera a interface de produção em `dist/`. |
 | `npm run typecheck` | Verifica os tipos TypeScript sem emitir arquivos. |
 | `npm start` | Inicia o servidor Express e serve a aplicação. |
+| `npm test` | Roda todos os `scripts/test-*.mjs`, cada um isolado e com o banco em memória. |
 
-Os testes de regressão existentes são scripts independentes em `scripts/` e devem ser executados com Node, por exemplo:
+Os testes de regressão são scripts independentes em `scripts/`. Para rodar um só:
 
 ```bash
 NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-finance-3.0.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-tracking-3.0.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-catalog-3.0.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-final-polish-01.mjs
-NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-final-polish-03.mjs
 ```
 
 Os scripts de teste mais recentes usam uma base em memória quando executados com a configuração de teste prevista no próprio script. `npm test` roda todos eles com banco em memória.
@@ -305,6 +332,11 @@ Ao instalar ou usar o ZapFlow você concorda com os [Termos de Uso](./TERMOS-DE-
 ## Projeto
 
 ZapFlow OS é desenvolvido por [Matheus Mongarde](https://github.com/matheusmongarde).
+
+### Contribuições
+
+- [@Isaaccelso](https://github.com/Isaaccelso): Docker e Dokploy ([PR #1](https://github.com/matheusmongarde/zapflow/pull/1)).
+- [@WalissonVinicius](https://github.com/WalissonVinicius): auditoria de bugs e segurança e as ideias de atendimento humano (IA que espera o cliente, pausa com o atendente, mídia na conversa) ([PRs #2 a #41](https://github.com/matheusmongarde/zapflow/pulls?q=is%3Apr+author%3AWalissonVinicius)).
 
 ### Dedicatória
 
