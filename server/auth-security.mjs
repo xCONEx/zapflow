@@ -320,8 +320,10 @@ const PUBLIC_API_PATHS = new Set([
 ]);
 
 export function requireAuthMiddleware(req, res, next) {
-  if (!req.path.startsWith('/api/')) return next();
-  if (PUBLIC_API_PATHS.has(req.path)) return next();
+  // O Express casa rotas sem diferenciar maiúsculas: comparar o caminho cru deixava /API/... passar sem login.
+  const path = req.path.toLowerCase();
+  if (!path.startsWith('/api/')) return next();
+  if (PUBLIC_API_PATHS.has(path)) return next();
 
   // Check API rate limit on all API requests
   return apiRateLimiter(req, res, () => {
