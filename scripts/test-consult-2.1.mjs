@@ -2,6 +2,7 @@
  * Consulta 2.1 — grounding, anti-fallback, períodos, agente×contato.
  * Valida intenção + ground truth SQL. Não maquia: ANSWERED ≠ CORRECT.
  */
+import './fixtures-consult.mjs';
 import { consultQuery } from '../server/consult.mjs';
 import { db } from '../server/db.mjs';
 

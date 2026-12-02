@@ -2,7 +2,9 @@
 // Salva o contato e a mensagem, roda a resposta automática por regras
 // (palavra-chave, boas-vindas, fora do horário) e, se nada bater, a IA.
 import { db, getSetting, setSetting, uid } from './db.mjs';
+import { LABELS } from './media.mjs';
 import { processIncomingMessage } from './ai.mjs';
+import { routeInbound } from './companies.mjs';
 
 const FUSO = 'America/Sao_Paulo';
 
@@ -109,11 +111,18 @@ const lastAuto = new Map(); // contactId -> timestamp da última automática de 
 /**
  * @param {{ phone: string, name?: string, text: string, waId?: string, send: (text: string) => Promise<any> }} input
  */
-export async function handleInboundMessage({ phone, name, text, waId, send }) {
+export async function handleInboundMessage({ phone, name, text, waId, send, media }) {
   const clean = String(phone || '').replace(/\D/g, '');
-  const body = String(text || '').trim();
+  const caption = String(text || '').trim();
+  // media = { type, load() }. O download só acontece depois da checagem de repetição.
+  const body = caption || (media ? LABELS[media.type] || LABELS.document : '');
   if (!clean || !body) return null;
   const now = new Date().toISOString();
+
+  // Provedores reenviam o webhook quando não recebem resposta: o mesmo ID não é processado duas vezes.
+  if (waId && db.prepare("SELECT 1 FROM messages WHERE sender = 'client' AND json_extract(meta_json, '$.waId') = ? LIMIT 1").get(String(waId))) {
+    return { duplicate: true };
+  }
 
   let contact = db.prepare('SELECT * FROM contacts WHERE phone = ?').get(clean);
   const isNew = !contact;
@@ -127,11 +136,37 @@ export async function handleInboundMessage({ phone, name, text, waId, send }) {
     db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(now, contact.id);
   }
 
+  // Define a empresa antes de gravar, para a mensagem já nascer com a dona certa.
+  const route = routeInbound(contact.id, caption);
+
+  const messageId = uid('msg');
   db.prepare(
     "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'client', NULL, ?, ?, ?)"
-  ).run(uid('msg'), contact.id, body, JSON.stringify(waId ? { waId } : {}), now);
+  ).run(messageId, contact.id, body, JSON.stringify(waId ? { waId } : {}), now);
 
-  const rule = pickRuleReply({ text: body, name: contact.name, isNew, lastAutoAt: lastAuto.get(contact.id) });
+  if (media) {
+    let extra;
+    try {
+      extra = { media: await media.load() };
+    } catch (err) {
+      console.error('[mídia]', err?.message || err);
+      extra = { mediaError: 'Não foi possível baixar o arquivo.' };
+    }
+    db.prepare('UPDATE messages SET meta_json = ? WHERE id = ?').run(JSON.stringify({ ...(waId ? { waId } : {}), ...extra }), messageId);
+  }
+
+  // Sem empresa definida não há regra nem IA: só a pergunta, ou espera na triagem.
+  if (!route.companyId) {
+    if (route.ask) {
+      db.prepare(
+        "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'ai', 'Resposta automática', ?, ?, ?)"
+      ).run(uid('msg'), contact.id, route.ask, JSON.stringify({ automatica: true, regra: 'escolha-empresa' }), new Date().toISOString());
+      await send(route.ask).catch(() => {});
+    }
+    return { contactId: contact.id, triage: true };
+  }
+
+  const rule = pickRuleReply({ text: caption, name: contact.name, isNew, lastAutoAt: lastAuto.get(contact.id) });
   if (rule) {
     if (rule.kind === 'fora-do-horario') lastAuto.set(contact.id, Date.now());
     db.prepare(
@@ -144,8 +179,9 @@ export async function handleInboundMessage({ phone, name, text, waId, send }) {
 
   const cfg = getAutoReplyConfig();
   const aiCfg = getSetting('ai_config', {});
-  if (cfg.aiFallback && aiCfg.autoReply !== false) {
-    const reply = await processIncomingMessage(contact.id, body); // já salva a mensagem da IA
+  // Sem legenda não há texto para a IA responder.
+  if (caption && cfg.aiFallback && aiCfg.autoReply !== false) {
+    const reply = await processIncomingMessage(contact.id, caption, { live: true }); // já salva a mensagem da IA
     if (reply?.replyText) await send(reply.replyText).catch(() => {});
     return { contactId: contact.id, rule, ai: Boolean(reply?.replyText) };
   }

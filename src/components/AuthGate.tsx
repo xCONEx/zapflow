@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -59,6 +59,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
   const [blacklist, setBlacklist] = useState('');
   const [forbiddenJargon, setForbiddenJargon] = useState('');
 
+  const [needsSetupCode, setNeedsSetupCode] = useState(false);
+  const [setupCode, setSetupCode] = useState('');
+  useEffect(() => {
+    if (initialized || preview) return;
+    fetch('/api/auth/status')
+      .then((r) => r.json())
+      .then((j) => setNeedsSetupCode(Boolean(j.needsSetupCode)))
+      .catch(() => {});
+  }, [initialized, preview]);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -112,6 +122,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
           name: name.trim(),
           email: email.trim(),
           password,
+          setupCode: setupCode.trim(),
           companyProfile: {
             companyName: companyName.trim(),
             segment: segment.trim(),
@@ -262,6 +273,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
                 required
               />
             </label>
+
+            {needsSetupCode && (
+              <label className="auth-field">
+                <span>Código de instalação (aparece no terminal do servidor)</span>
+                <input className="input" value={setupCode} onChange={(e) => setSetupCode(e.target.value)} required />
+              </label>
+            )}
 
             <button type="submit" className="btn btn-acao auth-submit">
               Continuar para Ficha da Empresa <ArrowRight size={15} />

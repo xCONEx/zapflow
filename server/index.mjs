@@ -3,13 +3,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, getSetting, setSetting, uid } from './db.mjs';
+import { db, getSetting, setSetting, uid, DB_PATH } from './db.mjs';
 import { handleInboundMessage, getAutoReplyConfig, saveAutoReplyConfig, pickRuleReply } from './inbound.mjs';
 import {
   securityHeadersMiddleware,
   strictCorsMiddleware,
   requireAuthMiddleware,
   registerAuthRoutes,
+  announceSetupCode,
 } from './auth-security.mjs';
 import {
   callBYOK,
@@ -26,8 +27,13 @@ import {
   sendWhatsAppTextUnified as sendWhatsAppText,
   getWhatsAppStatusUnified as getWhatsAppStatus,
   registerWhatsAppWebhookRoutes,
+  sendWhatsAppMediaUnified,
 } from './whatsapp-dispatcher.mjs';
+import { MEDIA_DIR } from './media.mjs';
+import { registerBackups } from './backup.mjs';
+import { registerCheckoutRoutes } from './checkout.mjs';
 import { handleMcpRequest, MCP_TOOLS } from './mcp.mjs';
+import { registerCompanyRoutes } from './companies.mjs';
 import { generatePixCharge } from './pix.mjs';
 import { AUDIO_DIR, getVoiceConfig, getVoiceStudioStatus, synthesizeSpeech } from './voice.mjs';
 import { PUBLIC_API_CATALOG, enrichApiCatalog, getPublicApiAuditSummary } from './api-catalog.mjs';
@@ -53,18 +59,22 @@ const PORT = Number(process.env.PORT || 4180);
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// X-Forwarded-For só vale quando vem de um proxy confiável; senão quem chama forja o IP e fura o limite de login.
+// Proxy em outra máquina ou contêiner: TRUST_PROXY=1.
+const TRUST_PROXY = process.env.TRUST_PROXY || 'loopback';
+app.set('trust proxy', /^\d+$/.test(TRUST_PROXY) ? Number(TRUST_PROXY) : TRUST_PROXY);
 app.use(securityHeadersMiddleware);
 app.use(strictCorsMiddleware);
 const captureTrackingBody = (req, _res, buffer) => {
   if (req.path === '/t/collect') req.trackingRawBody = buffer;
-  if (req.path === '/api/whatsapp/webhook') req.rawBody = buffer; // assinatura da Meta é sobre os bytes crus
+  // Assinaturas (Meta, Cakto, Kiwify) são conferidas sobre os bytes crus.
+  if (req.path === '/api/whatsapp/webhook' || req.path.startsWith('/api/checkout-hook/')) req.rawBody = buffer;
 };
 app.use(express.json({ limit: '10mb', verify: captureTrackingBody }));
-registerAuthRoutes(app);
+// O filtro vem antes: trocar senha, sair de tudo e auditoria dependem de req.authUser.
 app.use(requireAuthMiddleware);
+registerAuthRoutes(app);
 
-const MEDIA_DIR = path.resolve(__dirname, '..', 'data', 'media');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
 // --- MCP Endpoint (JSON-RPC 2.0 + Bearer token) ---
@@ -348,9 +358,17 @@ app.get('/api/whatsapp/status', (_req, res) => res.json(getWhatsAppStatus()));
 app.post('/api/whatsapp/connect', async (_req, res) => res.json(await connectWhatsApp()));
 app.post('/api/whatsapp/disconnect', async (req, res) => res.json(await disconnectWhatsApp(Boolean(req.body?.wipe))));
 
+registerCompanyRoutes(app, { sendText: sendWhatsAppText, sendMedia: sendWhatsAppMediaUnified });
+registerCheckoutRoutes(app, { sendText: sendWhatsAppText });
+registerBackups(app, {
+  db,
+  dataDir: path.resolve(__dirname, '..', 'data'),
+  automatic: DB_PATH !== ':memory:',
+});
+
 registerWhatsAppWebhookRoutes(app, {
-  onIncomingMessage: ({ phone, name, text }) =>
-    handleInboundMessage({ phone, name, text, send: (reply) => sendWhatsAppText(phone, reply) }),
+  onIncomingMessage: ({ phone, name, text, waId, media }) =>
+    handleInboundMessage({ phone, name, text, waId, media, send: (reply) => sendWhatsAppText(phone, reply) }),
 });
 
 // --- Resposta automática por regras ---
@@ -1586,8 +1604,10 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-const HOST = process.env.HOST || '0.0.0.0';
+// Só aceita conexões da própria máquina. Em VPS ou rede local, use HOST=0.0.0.0.
+const HOST = process.env.HOST || '127.0.0.1';
 app.listen(PORT, HOST, () => {
+  announceSetupCode();
   console.log(`[ZapFlow OS] rodando em http://127.0.0.1:${PORT} (bind ${HOST})`);
   console.log(`[ZapFlow OS] MCP server em http://127.0.0.1:${PORT}/mcp`);
 });

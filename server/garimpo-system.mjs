@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getSetting, setSetting, uid } from './db.mjs';
+import { getWebhookSecret } from './webhook-security.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -31,7 +32,7 @@ function getMasterKey() {
   return key;
 }
 
-function encryptSecret(plain) {
+export function encryptSecret(plain) {
   const key = getMasterKey();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -40,7 +41,7 @@ function encryptSecret(plain) {
   return `enc:v1:${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
 }
 
-function decryptSecret(value) {
+export function decryptSecret(value) {
   if (!value || typeof value !== 'string') return '';
   if (!value.startsWith('enc:v1:')) return value;
   const parts = value.split(':');
@@ -75,17 +76,17 @@ export const CONNECTION_GROUPS = [
       {
         id: 'meta',
         nome: 'API Oficial da Meta (Cloud API)',
-        resumo: 'Conexão oficial do WhatsApp Business (Meta). Recomendado para CRM em produção — sem risco de banimento.',
+        resumo: 'Conexão oficial do WhatsApp Business (Meta). Recomendado para CRM em produção. Siga as políticas da Meta: o número ainda pode ser restringido.',
         oficial: true,
         recomendado: true,
-        badge: 'Oficial Meta · Sem risco de ban',
+        badge: 'Oficial Meta',
         ondePegar: { texto: 'Meta for Developers → WhatsApp → Configuração da API', link: 'https://developers.facebook.com/apps' },
         campos: [
           { id: 'phoneNumberId', rotulo: 'Phone Number ID', exemplo: '123456789012345' },
           { id: 'wabaId', rotulo: 'WhatsApp Business Account ID (WABA)', opcional: true, exemplo: '987654321098765' },
           { id: 'token', rotulo: 'Token de acesso permanente (System User)', secreto: true },
           { id: 'verifyToken', rotulo: 'Verify Token do webhook', dica: 'Qualquer senha/texto; cadastre o mesmo no Webhook da Meta em /api/whatsapp/webhook.' },
-          { id: 'appSecret', rotulo: 'App Secret (validação HMAC)', secreto: true, opcional: true },
+          { id: 'appSecret', rotulo: 'App Secret (obrigatório para receber mensagens)', secreto: true, opcional: true },
           { id: 'template', rotulo: 'Template padrão para 1ª mensagem', opcional: true, exemplo: 'hello_world' },
         ],
       },
@@ -793,13 +794,16 @@ function buildConnectionsSummary(deps, req) {
     resumo[g.id] = { ativo, provedores };
   }
 
+  const generic = `${base}/api/whatsapp/webhook?secret=${getWebhookSecret()}`;
   const webhooks = {
     mercadopago: [`${base}/api/webhooks/mercadopago`],
     stripe: [`${base}/api/webhooks/stripe`],
     asaas: [`${base}/api/webhooks/asaas`],
-    evolution: [`${base}/api/webhooks/evolution`],
-    meta: [`${base}/api/webhooks/meta`],
-    zapi: [`${base}/api/webhooks/zapi`],
+    evolution: [generic],
+    meta: [`${base}/api/whatsapp/webhook`],
+    zapi: [generic],
+    uazapi: [generic],
+    waha: [generic],
   };
 
   return { groups: CONNECTION_GROUPS, resumo, webhooks, base };

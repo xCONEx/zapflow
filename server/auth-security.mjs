@@ -76,9 +76,7 @@ export function validatePasswordStrength(password) {
 }
 
 function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
-  return req.socket?.remoteAddress || req.ip || 'unknown';
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 function parseCookies(req) {
@@ -319,9 +317,14 @@ const PUBLIC_API_PATHS = new Set([
   '/api/integrations/google-calendar/callback',
 ]);
 
+const MEMBER_PATHS = new Set(['/api/auth/logout-all', '/api/auth/change-password']);
+const isMemberPath = (path) => MEMBER_PATHS.has(path) || path === '/api/company-inbox' || path.startsWith('/api/company-inbox/');
+
 export function requireAuthMiddleware(req, res, next) {
-  if (!req.path.startsWith('/api/')) return next();
-  if (PUBLIC_API_PATHS.has(req.path)) return next();
+  // O Express casa rotas sem diferenciar maiúsculas: comparar o caminho cru deixava /API/... passar sem login.
+  const path = req.path.toLowerCase();
+  if (path !== '/api' && !path.startsWith('/api/')) return next();
+  if (PUBLIC_API_PATHS.has(path) || path.startsWith('/api/checkout-hook/')) return next();
 
   // Check API rate limit on all API requests
   return apiRateLimiter(req, res, () => {
@@ -349,10 +352,32 @@ export function requireAuthMiddleware(req, res, next) {
       }
     }
 
+    // Só o dono acessa o sistema inteiro. Os demais usuários ficam restritos ao atendimento
+    // das próprias empresas, porque os outros módulos ainda não são separados por empresa.
+    if (user.role !== 'admin' && !isMemberPath(path)) {
+      return res.status(403).json({ error: 'Seu usuário só tem acesso ao atendimento das suas empresas.' });
+    }
+
     req.authUser = user;
     req.authType = 'session';
     return next();
   });
+}
+
+// --- Código de instalação ---
+// Impede que alguém da rede crie a conta admin antes do dono. Quem acessa da própria máquina não precisa dele.
+const SETUP_CODE = crypto.randomBytes(4).toString('hex');
+
+function isLocalRequest(req) {
+  const addr = String(req.socket?.remoteAddress || '');
+  const loopback = addr === '::1' || addr.startsWith('127.') || addr.startsWith('::ffff:127.');
+  const proxied = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers.forwarded;
+  const host = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+  return loopback && !proxied && ['localhost', '127.0.0.1', '[::1]'].includes(host);
+}
+
+export function announceSetupCode() {
+  if (!hasAnyUser()) console.log(`[ZapFlow OS] código de instalação (só para acesso remoto): ${SETUP_CODE}`);
 }
 
 // --- Register Auth Routes ---
@@ -373,6 +398,7 @@ export function registerAuthRoutes(app) {
     }
     res.json({
       initialized,
+      needsSetupCode: !initialized && !isLocalRequest(req),
       authenticated: Boolean(user),
       user: user ? { id: user.id, name: user.name, email: user.email, role: user.role } : null,
       security: {
@@ -387,6 +413,11 @@ export function registerAuthRoutes(app) {
     if (hasAnyUser()) {
       logAudit('setup_blocked', req, req.body?.email, 'Tentativa de setup em instância já inicializada');
       return res.status(403).json({ error: 'Esta instalação já possui uma conta administradora. Faça login.' });
+    }
+
+    if (!isLocalRequest(req) && String(req.body?.setupCode || '').trim().toLowerCase() !== SETUP_CODE) {
+      logAudit('setup_blocked', req, req.body?.email, 'Código de instalação ausente ou inválido');
+      return res.status(403).json({ error: 'Informe o código de instalação mostrado no terminal do servidor.' });
     }
 
     const name = String(req.body?.name || '').trim();

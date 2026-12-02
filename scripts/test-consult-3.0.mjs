@@ -2,6 +2,7 @@
  * Consulta 3.0 — Operational Intelligence.
  * Ground truth SQL + anti-invent; ações sensíveis só com pending/confirm.
  */
+import './fixtures-consult.mjs';
 import { consultQuery } from '../server/consult.mjs';
 import { applyConsultAction } from '../server/consult-intel.mjs';
 import { interpret } from '../server/intel/reasoner.mjs';

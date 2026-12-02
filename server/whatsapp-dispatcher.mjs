@@ -1,7 +1,8 @@
-import crypto from 'crypto';
 import { getSetting } from './db.mjs';
+import { checkWebhookAuth, registerWebhookFailure } from './webhook-security.mjs';
 import { getDecryptedConnectionConfig } from './garimpo-system.mjs';
-import { sendWhatsAppText as sendBaileysText, getWhatsAppStatus } from './baileys.mjs';
+import { sendWhatsAppText as sendBaileysText, sendWhatsAppMedia as sendBaileysMedia, getWhatsAppStatus } from './baileys.mjs';
+import { saveMedia, baseMime, MAX_INBOUND } from './media.mjs';
 
 function cleanDigits(phone) {
   return String(phone || '').replace(/\D/g, '');
@@ -152,6 +153,52 @@ export async function sendWhatsAppTextUnified(phone, text) {
   return { ...res, provider: 'baileys', official: false };
 }
 
+const GRAPH = 'https://graph.facebook.com/v21.0';
+
+async function downloadMetaMedia(info) {
+  const cfg = getDecryptedConnectionConfig('whatsapp', 'meta');
+  const headers = { Authorization: `Bearer ${cfg.token}` };
+  const lookup = await fetch(`${GRAPH}/${encodeURIComponent(info.id)}`, { headers, signal: AbortSignal.timeout(12000) });
+  const found = await lookup.json();
+  if (!lookup.ok || !found.url) throw new Error(found?.error?.message || 'Mídia indisponível na Meta.');
+  if (Number(found.file_size || 0) > MAX_INBOUND) throw new Error('Arquivo grande demais.');
+  const file = await fetch(found.url, { headers, signal: AbortSignal.timeout(30000) });
+  if (!file.ok) throw new Error(`Download da mídia falhou (HTTP ${file.status}).`);
+  return saveMedia(Buffer.from(await file.arrayBuffer()), found.mime_type || info.mime_type, info.filename);
+}
+
+export async function sendWhatsAppMediaUnified(phone, buffer, media, caption = '') {
+  const provider = getActiveWhatsAppProvider();
+  if (provider === 'baileys') return { ...(await sendBaileysMedia(phone, buffer, media, caption)), provider };
+  if (provider !== 'meta') return { sent: false, provider, reason: `Envio de arquivos ainda não existe para o provedor ${provider}.` };
+  const cfg = getDecryptedConnectionConfig('whatsapp', 'meta');
+  if (!cfg.phoneNumberId || !cfg.token) return { sent: false, provider, reason: 'API Oficial da Meta não configurada.' };
+  const headers = { Authorization: `Bearer ${cfg.token}` };
+  const number = encodeURIComponent(cfg.phoneNumberId);
+  try {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('file', new Blob([buffer], { type: baseMime(media.mime) }), media.name);
+    const up = await fetch(`${GRAPH}/${number}/media`, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(30000) });
+    const uploaded = await up.json();
+    if (!up.ok || !uploaded.id) return { sent: false, provider, reason: uploaded?.error?.message || `Upload falhou (HTTP ${up.status}).` };
+    const content = { id: uploaded.id };
+    if (caption && media.type !== 'audio') content.caption = caption;
+    if (media.type === 'document') content.filename = media.name;
+    const resp = await fetch(`${GRAPH}/${number}/messages`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: cleanDigits(phone), type: media.type, [media.type]: content }),
+      signal: AbortSignal.timeout(12000),
+    });
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { sent: false, provider, reason: json?.error?.message || `Meta Cloud API HTTP ${resp.status}` };
+    return { sent: true, provider, official: true, messageId: json?.messages?.[0]?.id || null };
+  } catch (err) {
+    return { sent: false, provider, reason: err?.message || 'Erro de rede na Meta Cloud API.' };
+  }
+}
+
 export function getWhatsAppStatusUnified() {
   const base = getWhatsAppStatus();
   const activeProvider = getActiveWhatsAppProvider();
@@ -190,12 +237,10 @@ export function registerWhatsAppWebhookRoutes(app, { onIncomingMessage }) {
   app.post('/api/whatsapp/webhook', async (req, res) => {
     try {
       const cfg = getDecryptedConnectionConfig('whatsapp', 'meta');
-      const sig = req.headers['x-hub-signature-256'];
-      if (cfg.appSecret && sig && req.body) {
-        const expected = 'sha256=' + crypto.createHmac('sha256', cfg.appSecret).update(req.rawBody || Buffer.from(JSON.stringify(req.body))).digest('hex');
-        if (String(sig).length !== expected.length || !crypto.timingSafeEqual(Buffer.from(String(sig)), Buffer.from(expected))) {
-          return res.status(401).json({ error: 'Assinatura X-Hub-Signature-256 inválida.' });
-        }
+      const denied = checkWebhookAuth(req, cfg.appSecret);
+      if (denied) {
+        if (registerWebhookFailure(req)) return res.status(429).json({ error: 'Muitas tentativas recusadas. Aguarde um minuto.' });
+        return res.status(401).json({ error: denied });
       }
 
       const body = req.body || {};
@@ -208,10 +253,13 @@ export function registerWhatsAppWebhookRoutes(app, { onIncomingMessage }) {
             for (const msg of val.messages || []) {
               const from = cleanDigits(msg.from);
               const text = msg.text?.body || msg.button?.text || msg.interactive?.button_reply?.title || '';
-              if (!from || !text) continue;
+              const kind = ['image', 'audio', 'video', 'document'].find((t) => t === msg.type && msg[t]?.id);
+              const info = kind ? msg[kind] : null;
+              if (!from || (!text && !info)) continue;
               const contactName = contacts.find((c) => cleanDigits(c.wa_id) === from)?.profile?.name || from;
               if (typeof onIncomingMessage === 'function') {
-                await onIncomingMessage({ phone: from, name: contactName, text, provider: 'meta' });
+                const media = info && { type: kind, load: () => downloadMetaMedia(info) };
+                await onIncomingMessage({ phone: from, name: contactName, text: text || info?.caption || '', media, waId: msg.id, provider: 'meta' });
               }
             }
           }
@@ -228,11 +276,16 @@ export function registerWhatsAppWebhookRoutes(app, { onIncomingMessage }) {
         body.data?.message?.extendedTextMessage?.text ||
         body.body ||
         '';
-      if (phone && text && typeof onIncomingMessage === 'function') {
+      // Mensagens enviadas pelo próprio número voltam no webhook: ignorar evita resposta em laço.
+      const fromMe = Boolean(body.fromMe || body.data?.key?.fromMe);
+      const chatId = String(body.data?.key?.remoteJid || body.from || body.phone || '');
+      const isGroup = Boolean(body.isGroup) || /@g\.us$|@broadcast$|-group$/.test(chatId);
+      if (!fromMe && !isGroup && phone && text && typeof onIncomingMessage === 'function') {
         await onIncomingMessage({
           phone,
           name: body.pushName || body.senderName || phone,
           text: String(text),
+          waId: body.data?.key?.id || body.messageId || undefined,
           provider: getActiveWhatsAppProvider(),
         });
       }

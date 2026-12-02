@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getSetting, setSetting, uid } from './db.mjs';
+import { msToWall, wallToMs } from './timezone.mjs';
 import { getWhatsAppStatus, sendWhatsAppText } from './baileys.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -508,25 +509,27 @@ export function listMeetingHistory(meetingId, limit = 30) {
   }));
 }
 
+function calendarTimeZone() {
+  return loadRawConfig().automation.timezone || 'America/Sao_Paulo';
+}
+
 function normalizeStartEnd(scheduledAt, durationMinutes = 30) {
   const raw = String(scheduledAt || '').trim();
   if (!raw) throw new Error('Data e horário são obrigatórios.');
   const dur = Math.max(15, Math.min(480, Number(durationMinutes) || 30));
   // Aceita YYYY-MM-DDTHH:mm ou ISO completo
   const normalizedStart = raw.length === 16 ? `${raw}:00` : raw;
-  const startDate = new Date(normalizedStart);
+  const hasTz = /[zZ]$|[+-]\d{2}:\d{2}$/.test(normalizedStart);
+  const timeZone = calendarTimeZone();
+  const startDate = new Date(hasTz ? normalizedStart : wallToMs(normalizedStart, timeZone));
   if (Number.isNaN(startDate.getTime())) {
     throw new Error('Data/horário inválido. Use o formato YYYY-MM-DDTHH:mm.');
   }
   const endDate = new Date(startDate.getTime() + dur * 60 * 1000);
   // Preserva formato local YYYY-MM-DDTHH:mm quando vier sem timezone para não deslocar na grade local
-  const pad = (n) => String(n).padStart(2, '0');
-  const localFmt = (d) =>
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const hasTz = /[zZ]$|[+-]\d{2}:\d{2}$/.test(normalizedStart);
   return {
-    scheduledAt: hasTz ? startDate.toISOString() : localFmt(startDate),
-    endAt: hasTz ? endDate.toISOString() : localFmt(endDate),
+    scheduledAt: hasTz ? startDate.toISOString() : msToWall(startDate.getTime(), timeZone),
+    endAt: hasTz ? endDate.toISOString() : msToWall(endDate.getTime(), timeZone),
     startMs: startDate.getTime(),
     endMs: endDate.getTime(),
     startIso: startDate.toISOString(),
@@ -602,7 +605,8 @@ export async function getAvailability({ date, durationMinutes = 30, actor = 'own
     err.statusCode = 403;
     throw err;
   }
-  const day = String(date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+  const timeZone = cfg.automation.timezone || 'America/Sao_Paulo';
+  const day = String(date || msToWall(Date.now(), timeZone)).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
     throw new Error('Data inválida para disponibilidade. Use YYYY-MM-DD.');
   }
@@ -610,8 +614,9 @@ export async function getAvailability({ date, durationMinutes = 30, actor = 'own
   const [sh, sm] = String(cfg.automation.workHoursStart || '08:00').split(':').map(Number);
   const [eh, em] = String(cfg.automation.workHoursEnd || '18:00').split(':').map(Number);
 
-  const dayStart = new Date(`${day}T${String(sh || 8).padStart(2, '0')}:${String(sm || 0).padStart(2, '0')}:00`);
-  const dayEnd = new Date(`${day}T${String(eh || 18).padStart(2, '0')}:${String(em || 0).padStart(2, '0')}:00`);
+  const wall = (h, m) => `${day}T${String(h).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}:00`;
+  const dayStart = new Date(wallToMs(wall(sh || 8, sm), timeZone));
+  const dayEnd = new Date(wallToMs(wall(eh || 18, em), timeZone));
 
   const busy = [];
   // 1. Compromissos locais ativos
@@ -655,18 +660,15 @@ export async function getAvailability({ date, durationMinutes = 30, actor = 'own
   }
 
   const slots = [];
-  const pad = (n) => String(n).padStart(2, '0');
   for (let t = dayStart.getTime(); t + dur * 60 * 1000 <= dayEnd.getTime(); t += dur * 60 * 1000) {
     const slotEnd = t + dur * 60 * 1000;
     const conflict = busy.find((b) => t < b.endMs && slotEnd > b.startMs);
-    const sd = new Date(t);
-    const ed = new Date(slotEnd);
-    const startLocal = `${day}T${pad(sd.getHours())}:${pad(sd.getMinutes())}`;
-    const endLocal = `${day}T${pad(ed.getHours())}:${pad(ed.getMinutes())}`;
+    const startLocal = msToWall(t, timeZone);
+    const endLocal = msToWall(slotEnd, timeZone);
     slots.push({
       start: startLocal,
       end: endLocal,
-      time: `${pad(sd.getHours())}:${pad(sd.getMinutes())}`,
+      time: startLocal.slice(11),
       available: !conflict,
       conflictSource: conflict?.source || null,
       conflictTitle: conflict?.title || null,
@@ -1274,14 +1276,13 @@ export async function syncFromGoogleCalendar({ fullResync = false } = {}) {
     const startRaw = ev.start?.dateTime || (ev.start?.date ? `${ev.start.date}T09:00:00` : null);
     if (!startRaw) { skipped += 1; continue; }
     const endRaw = ev.end?.dateTime || null;
-    const startMs = new Date(startRaw).getTime();
-    const endMs = endRaw ? new Date(endRaw).getTime() : startMs + 30 * 60 * 1000;
+    const timeZone = calendarTimeZone();
+    const toMs = (v) => (/[zZ]$|[+-]\d{2}:\d{2}$/.test(v) ? new Date(v).getTime() : wallToMs(v, timeZone));
+    const startMs = toMs(startRaw);
+    const endMs = endRaw ? toMs(endRaw) : startMs + 30 * 60 * 1000;
     const durMin = Math.max(15, Math.round((endMs - startMs) / 60000) || 30);
-    const pad = (n) => String(n).padStart(2, '0');
-    const sd = new Date(startMs);
-    const ed = new Date(endMs);
-    const scheduledLocal = `${sd.getFullYear()}-${pad(sd.getMonth() + 1)}-${pad(sd.getDate())}T${pad(sd.getHours())}:${pad(sd.getMinutes())}`;
-    const endLocal = `${ed.getFullYear()}-${pad(ed.getMonth() + 1)}-${pad(ed.getDate())}T${pad(ed.getHours())}:${pad(ed.getMinutes())}`;
+    const scheduledLocal = msToWall(startMs, timeZone);
+    const endLocal = msToWall(endMs, timeZone);
     const meetLink = extractMeetLinkFromGoogleEvent(ev);
     const attendees = (ev.attendees || []).map((a) => ({ email: a.email, displayName: a.displayName || '', responseStatus: a.responseStatus || '' }));
 
@@ -1491,7 +1492,7 @@ export function registerGoogleCalendarRoutes(app) {
   app.get('/api/meetings/availability', async (req, res) => {
     try {
       const out = await getAvailability({
-        date: String(req.query?.date || new Date().toISOString().slice(0, 10)),
+        date: req.query?.date ? String(req.query.date) : undefined,
         durationMinutes: Number(req.query?.duration || 30),
         actor: req.query?.actor === 'agent' ? 'agent' : 'owner',
       });

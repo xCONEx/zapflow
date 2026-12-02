@@ -84,6 +84,7 @@ import { PedagioModule } from './components/PedagioModule';
 import { AutoReplyPanel } from './components/AutoReplyPanel';
 import { TextoWhatsapp, Selo, EtiquetaAutomatica, EtiquetaIa, rotuloDia, mesmoDia, hora as horaWa } from './components/WhatsAppChat';
 import { AuthGate, type AuthUser } from './components/AuthGate';
+import { CompanyHub } from './components/CompanyHub';
 import {
   openDailyCloseExecutiveReport,
   openDashboardExecutiveReport,
@@ -100,7 +101,7 @@ import {
   WeekPillBars,
 } from './components/BentoWidgets';
 
-type NavTab = 'dashboard' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'pedagio';
+type NavTab = 'dashboard' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'pedagio' | 'companies';
 type AgentsSubTab = 'consulta' | 'mapa' | 'biblioteca' | 'conectadas' | 'agentes' | 'skills';
 type ConnSubTab = 'wa' | 'voice' | 'ai' | 'mcp';
 type CashSubTab = 'visao' | 'pix' | 'custos' | 'estoque' | 'previa';
@@ -120,6 +121,7 @@ const NAV_TABS: NavTab[] = [
   'meetings',
   'connections',
   'pedagio',
+  'companies',
 ];
 const AGENTS_SUBS: AgentsSubTab[] = ['consulta', 'mapa', 'biblioteca', 'conectadas', 'agentes', 'skills'];
 const CONN_SUBS: ConnSubTab[] = ['wa', 'voice', 'ai', 'mcp'];
@@ -174,6 +176,11 @@ const SCREEN_META: Record<NavTab, { overline: string; title: string; subtitle: s
   catalog: { overline: 'Ofertas', title: 'Catálogo', subtitle: '' },
   meetings: { overline: 'Compromissos', title: 'Agenda', subtitle: '' },
   connections: { overline: 'Sistema', title: 'Configurações', subtitle: '' },
+  companies: {
+    overline: 'Grupo',
+    title: 'Empresas',
+    subtitle: 'Atendimento, empresas e equipe',
+  },
   pedagio: { overline: 'Comunidade', title: 'Pedágio', subtitle: '' },
 };
 
@@ -654,7 +661,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authUser) {
+    // Equipe não tem acesso ao sistema completo, só ao atendimento das suas empresas.
+    if (authUser?.role === 'admin') {
       loadBootstrap();
     }
   }, [authUser]);
@@ -879,6 +887,10 @@ export default function App() {
     );
   }
 
+  if (authUser.role !== 'admin') {
+    return <CompanyHub user={authUser} onLogout={handleLogout} />;
+  }
+
   if (!data) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--tinta-2)' }}>
@@ -1007,6 +1019,18 @@ export default function App() {
                   {data.unifiedMetrics?.sidebar.kanbanActive ?? (data.contacts.length + data.orders.length)}
                 </span>
               )}
+            </button>
+
+            <button
+              className={`nav-item ${tab === 'companies' ? 'active' : ''}`}
+              type="button"
+              title="Empresas"
+              onClick={() => setTab('companies')}
+            >
+              <span className="nav-item-left">
+                <Building2 size={17} />
+                {!sidebarMini && 'Empresas'}
+              </span>
             </button>
 
             <button
@@ -3042,6 +3066,7 @@ export default function App() {
         )}
 
         {tab === 'pedagio' && <PedagioModule />}
+        {tab === 'companies' && <CompanyHub user={authUser} />}
         {showAutoReply && <AutoReplyPanel onClose={() => setShowAutoReply(false)} onToast={showToast} />}
 
         {tab === 'tracking' && (

@@ -9,7 +9,7 @@
 Atendimento, funil, Pix, agenda e agentes de IA no mesmo lugar, sem mensalidade.
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e?style=flat-square)](./LICENSE)
-[![Node 20+](https://img.shields.io/badge/node-20%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3b82f6?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![React 19](https://img.shields.io/badge/react-19-4f46e5?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![WhatsApp](https://img.shields.io/badge/WhatsApp-QR%20%2B%20API%20oficial-25D366?style=flat-square&logo=whatsapp&logoColor=white)](#whatsapp)
 [![Open source](https://img.shields.io/badge/open%20source-0800-d8f852?style=flat-square)](#)
@@ -100,6 +100,8 @@ Duas formas de conectar, em **Configurações → Conexões**:
 
 O mesmo webhook aceita payloads genéricos de Evolution, Z-API, UAZAPI e WAHA.
 
+**Autenticação do webhook:** a API oficial exige o **App Secret** preenchido em Conexões e a assinatura `X-Hub-Signature-256`. Os provedores genéricos exigem o segredo do ZapFlow: copie a URL com `?secret=...` mostrada em Conexões, ou envie o cabeçalho `X-ZapFlow-Secret`. Pedidos sem isso recebem `401`.
+
 ### Respostas automáticas
 
 No **Inbox**, o botão do robô 🤖 abre o painel de respostas automáticas. Toda mensagem que chega passa por esta ordem:
@@ -112,6 +114,19 @@ No **Inbox**, o botão do robô 🤖 abre o painel de respostas automáticas. To
 Use `{nome}` no texto para o primeiro nome do cliente. As respostas aparecem na conversa com a etiqueta **Resposta automática**; as da IA, com a etiqueta **IA**. API: `GET/POST /api/settings/auto-reply` e `POST /api/settings/auto-reply/test`.
 
 A conversa segue o visual do WhatsApp: balões verde/branco, separador de dia, `*negrito*`, `_itálico_`, `~riscado~` e links clicáveis, em tema claro e escuro.
+
+## Multiempresa
+
+Na aba **Empresas** o dono cadastra as empresas do grupo e os usuários da equipe.
+
+- O cadastro do cliente é compartilhado; cada conversa pertence a uma empresa.
+- Um número pode atender várias empresas: a mensagem vai pela palavra-chave ou o cliente escolhe em um menu. Sem resposta, fica na triagem. Após 7 dias parado, o atendimento é perguntado de novo.
+- A equipe acessa **somente** o atendimento das empresas liberadas. A transferência leva o cliente, não o histórico anterior.
+- Ao criar a segunda empresa, o histórico existente fica na primeira, com backup do banco em `data/`.
+
+**Checkout (Cakto e Kiwify):** em **Configurações → Conexões → Checkout**, cada empresa cadastra o segredo do webhook, os links de pagamento e as mensagens automáticas (desligadas por padrão). Receber eventos exige endereço público com HTTPS.
+
+Ainda não são separados por empresa: funil, propostas, pedidos, catálogo, financeiro, agenda e Consulta (visíveis só ao dono). Com várias empresas, a IA não usa o catálogo nem o dossiê, e as respostas automáticas por regra continuam únicas para o número.
 
 ## Destaques de operação
 
@@ -181,11 +196,12 @@ Abra <http://127.0.0.1:4180>. Para parar e iniciar de novo: `docker stop zapflow
 **No Dokploy:** crie um serviço do tipo **Application**, escolha **GitHub** como fonte e informe `https://github.com/matheusmongarde/zapflow`. O Dokploy acha o `Dockerfile` sozinho. Coloque a porta do container `4180`, ligue um domínio com HTTPS pelo proxy da plataforma e adicione um volume persistente com destino **`/app/data`**.
 
 - **`/app/data` é obrigatório:** é ali que ficam o banco (`crm.sqlite`), a chave de criptografia, a sessão do WhatsApp, configurações, uploads e áudios. Sem o volume, tudo some a cada deploy.
-- **Crie sua conta logo depois do deploy.** Até existir a conta admin, quem abrir a URL primeiro consegue criá-la.
+- **Conta admin:** no acesso pela rede, a criação pede o código de instalação. Veja em `docker logs zapflow`.
+- **Atrás do proxy do Dokploy ou outro:** defina `TRUST_PROXY=1`, senão todos os visitantes contam como um só no limite de tentativas de login.
 - O container roda sem root (usuário `node`, UID 1000). Em bind mount, dê permissão de escrita para esse UID. Não monte volume em `/app` nem em `/app/server`.
 - Faça backup de `/app/data` antes de atualizar. Para atualizar, faça o redeploy mantendo o mesmo volume.
 
-O servidor usa `HOST=0.0.0.0` por padrão e a porta `4180`. Para alterar:
+O servidor usa `HOST=127.0.0.1` (só a própria máquina) e a porta `4180`. Em VPS ou rede local, libere com `HOST=0.0.0.0`; a criação da conta admin por acesso remoto pede o código mostrado no terminal. Se o proxy reverso estiver em outra máquina ou contêiner, defina `TRUST_PROXY=1`.
 
 ```bash
 HOST=0.0.0.0 PORT=4180 npm start
@@ -249,7 +265,7 @@ NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-final-polish-01.mjs
 NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-final-polish-03.mjs
 ```
 
-Os scripts de teste mais recentes usam uma base em memória quando executados com a configuração de teste prevista no próprio script. Não há comando `npm test` declarado no momento.
+Os scripts de teste mais recentes usam uma base em memória quando executados com a configuração de teste prevista no próprio script. `npm test` roda todos eles com banco em memória.
 
 ## Estrutura do projeto
 

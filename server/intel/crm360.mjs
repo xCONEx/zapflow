@@ -165,7 +165,7 @@ export function proposalsWithoutReply({ days = 3, limit = 25 } = {}) {
 }
 
 export function objectionStats({ limitMsgs = 120 } = {}) {
-  const buckets = extractObjectionCandidates({ limit: limitMsgs });
+  const { buckets } = extractObjectionCandidates({ limit: limitMsgs });
   const ranked = Object.entries(buckets)
     .map(([key, items]) => ({
       key,

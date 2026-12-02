@@ -37,6 +37,7 @@ import {
 import type { BootstrapData } from '../types';
 import { AudioWave, EnergyBar, RingGauge, SegmentBlocks } from './BentoWidgets';
 import { ThemeSettingsTab } from './ThemeSettingsTab';
+import { CheckoutView, SALES_PLATFORMS, type SalesPlatform } from './CheckoutView';
 import { GoogleCalendarConnectionPanel } from './GoogleCalendarConnectionPanel';
 import { emitZapFlowSync } from '../lib/liveSync';
 
@@ -225,6 +226,8 @@ export function ConnectionsHub({
   const [resumo, setResumo] = useState<Record<string, GroupSummary>>({});
   const [webhooks, setWebhooks] = useState<Record<string, string[]>>({});
   const [selectedGroupId, setSelectedGroupId] = useState<string>(initialGroup || 'whatsapp');
+  // Cakto, Kiwify e Hotmart ficam no grupo Checkout, mas têm configuração própria (por empresa, via webhook).
+  const [salesPlatform, setSalesPlatform] = useState<SalesPlatform | null>(null);
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [configOpen, setConfigOpen] = useState(false);
   const [fieldValues, setFieldValues] = useState<Record<string, string | boolean>>({});
@@ -802,7 +805,7 @@ export function ConnectionsHub({
           {activeGroup.multiplo && (
             <div className="sys-provider-grid" role="tablist" aria-label={activeGroup.pergunta}>
               {activeGroup.provedores.map((p) => {
-                const sel = p.id === activeProvider.id;
+                const sel = !(activeGroup.id === 'checkout' && salesPlatform) && p.id === activeProvider.id;
                 const emUso = groupSummary.ativo === p.id;
                 const temSalvo = Boolean(groupSummary.provedores[p.id]);
                 return (
@@ -812,7 +815,7 @@ export function ConnectionsHub({
                     role="tab"
                     aria-selected={sel}
                     className={`sys-provider-card ${sel ? 'active' : ''}`}
-                    onClick={() => setSelectedProviderId(p.id)}
+                    onClick={() => { setSalesPlatform(null); setSelectedProviderId(p.id); }}
                   >
                     <span className="sys-provider-top">
                       <span className="sys-brand-tile">{PROVIDER_MONOGRAM[p.id] || p.id.slice(0, 2).toUpperCase()}</span>
@@ -833,8 +836,19 @@ export function ConnectionsHub({
                   </button>
                 );
               })}
+              {activeGroup.id === 'checkout' && SALES_PLATFORMS.map((p) => (
+                <button key={p.id} type="button" role="tab" aria-selected={salesPlatform === p.id} className={`sys-provider-card ${salesPlatform === p.id ? 'active' : ''}`} onClick={() => setSalesPlatform(p.id)}>
+                  <span className="sys-provider-top"><span className="sys-brand-tile">{p.mono}</span></span>
+                  <span className="sys-provider-body">
+                    <strong>{p.name}</strong>
+                    <span>{p.summary}</span>
+                  </span>
+                </button>
+              ))}
             </div>
           )}
+
+          {activeGroup.id === 'checkout' && salesPlatform && <CheckoutView provider={salesPlatform} onToast={onToast} />}
 
           {activeGroup.id === 'apis_externas' && apiHealth && (
             <section className="sys-api-health-box">
@@ -873,6 +887,7 @@ export function ConnectionsHub({
             </section>
           )}
 
+          {!(activeGroup.id === 'checkout' && salesPlatform) && (<>
           <section className="sys-detail-card">
             <div className="sys-detail-head">
               <span className="sys-brand-tile lg">{PROVIDER_MONOGRAM[activeProvider.id] || activeProvider.id.slice(0, 2).toUpperCase()}</span>
@@ -1149,6 +1164,7 @@ export function ConnectionsHub({
               )}
             </section>
           )}
+          </>)}
         </div>
       )}
 

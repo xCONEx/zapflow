@@ -3,12 +3,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applyPendingRestore } from './restore.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 export const DB_PATH = process.env.NODE_ENV === 'test' && process.env.ZAPFLOW_TEST_MEMORY === '1' ? ':memory:' : path.join(DATA_DIR, 'crm.sqlite');
+if (DB_PATH !== ':memory:') applyPendingRestore(DATA_DIR);
 export const db = new DatabaseSync(DB_PATH);
 
 db.exec(`
@@ -320,6 +322,9 @@ export function seedDefaults() {
       new Date().toISOString()
     );
   }
+
+  // Dados de exemplo só nos testes: numa instalação real o CRM começa vazio.
+  if (DB_PATH !== ':memory:') return;
 
   // Seed example products (clearly labeled as examples)
   const prodCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;

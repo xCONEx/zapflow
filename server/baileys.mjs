@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
+import makeWASocket, { downloadMediaMessage, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { handleInboundMessage } from './inbound.mjs';
+import { saveMedia, MAX_INBOUND } from './media.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.resolve(__dirname, '..', 'data', 'baileys-auth');
@@ -103,12 +104,19 @@ export async function connectWhatsApp() {
         const remoteJid = m.key.remoteJid || '';
         if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
 
-        const body =
-          m.message.conversation ||
-          m.message.extendedTextMessage?.text ||
-          m.message.imageMessage?.caption ||
-          '';
-        if (!body.trim()) continue;
+        const content = m.message.documentWithCaptionMessage?.message || m.message;
+        const type = ['image', 'audio', 'video', 'document'].find((t) => content[`${t}Message`]);
+        const file = type ? content[`${type}Message`] : null;
+        const body = content.conversation || content.extendedTextMessage?.text || file?.caption || '';
+        if (!body.trim() && !file) continue;
+        const media = file && {
+          type,
+          load: async () => {
+            if (Number(file.fileLength || 0) > MAX_INBOUND) throw new Error('Arquivo grande demais.');
+            const buffer = await downloadMediaMessage(m, 'buffer', {});
+            return saveMedia(buffer, file.mimetype, file.fileName);
+          },
+        };
 
         // Contas novas chegam como @lid: o número real vem em senderPn.
         const pnJid = remoteJid.endsWith('@lid') ? m.key.senderPn || remoteJid : remoteJid;
@@ -118,6 +126,7 @@ export async function connectWhatsApp() {
             phone,
             name: m.pushName,
             text: body,
+            media,
             waId: m.key.id,
             send: async (text) => {
               if (sock && status === 'connected') await sock.sendMessage(remoteJid, { text });
@@ -164,6 +173,22 @@ export async function sendWhatsAppText(phone, text) {
     return { sentViaWhatsApp: true };
   } catch (err) {
     return { sentViaWhatsApp: false, reason: err.message };
+  }
+}
+
+export async function sendWhatsAppMedia(phone, buffer, media, caption = '') {
+  if (!sock || status !== 'connected') return { sent: false, reason: 'WhatsApp não conectado.' };
+  const jid = `${String(phone).replace(/\D/g, '')}@s.whatsapp.net`;
+  const payload =
+    media.type === 'image' ? { image: buffer, caption }
+    : media.type === 'video' ? { video: buffer, caption }
+    : media.type === 'audio' ? { audio: buffer, mimetype: media.mime }
+    : { document: buffer, mimetype: media.mime, fileName: media.name, caption };
+  try {
+    await sock.sendMessage(jid, payload);
+    return { sent: true };
+  } catch (err) {
+    return { sent: false, reason: err?.message || 'Falha ao enviar o arquivo.' };
   }
 }
 
