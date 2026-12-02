@@ -1659,11 +1659,10 @@ export function universalSdkSource({ publicBaseUrl, siteKey, consentMode = true 
       page_url:w.location.origin+w.location.pathname,
       referrer:d.referrer.split(/[?#]/)[0]
     },acq,extra||{});
-    try{
-      var blob=new Blob([JSON.stringify(body)],{type:"application/json"});
-      if(navigator.sendBeacon && navigator.sendBeacon(BASE+"/t/collect",blob))return
-    }catch(e){}
-    fetch(BASE+"/t/collect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),keepalive:true}).catch(function(){});
+    // Sem sendBeacon: ele sempre manda cookie, e no site do cliente (outra origem) o navegador
+    // descarta o envio porque o /t/collect não libera credenciais. O beacon ainda devolvia true,
+    // então nada chegava. fetch com keepalive sobrevive à saída da página do mesmo jeito.
+    fetch(BASE+"/t/collect",{method:"POST",mode:"cors",credentials:"omit",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),keepalive:true}).catch(function(){});
   }
   w.ZapFlowTrack={
     grantConsent:function(){if(consentGranted)return;consentGranted=true;acq=captureAcq();send("session_started");send("page_view")},

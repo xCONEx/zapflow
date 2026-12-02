@@ -331,11 +331,12 @@ export function registerWhatsAppWebhookRoutes(app, { onIncomingMessage }) {
         body.data?.message?.extendedTextMessage?.text ||
         body.body ||
         '';
-      // Mensagem do próprio número ou de grupo não é atendimento: responder gera laço ou spam em grupo.
-      const fromMe = Boolean(body.fromMe || body.data?.key?.fromMe);
-      const chatId = String(body.data?.key?.remoteJid || body.from || body.phone || '');
-      const isGroup = Boolean(body.isGroup) || /@g\.us$|@broadcast$|-group$/.test(chatId);
-      if (!fromMe && !isGroup && phone && text && typeof onIncomingMessage === 'function') {
+      // Grupo, status, canal e mensagem que o próprio número mandou não são atendimento:
+      // responder geraria conversa em laço ou a IA falando dentro de grupo.
+      const chat = String(body.data?.key?.remoteJid || body.message?.chatid || body.chatId || body.phone || body.from || '');
+      const fromMe = Boolean(body.fromMe || body.data?.key?.fromMe || body.message?.fromMe);
+      const notChat = Boolean(body.isGroup || body.message?.isGroup) || /@g\.us$|@broadcast$|@newsletter$|-group$/i.test(chat);
+      if (!fromMe && !notChat && phone && text && typeof onIncomingMessage === 'function') {
         await onIncomingMessage({
           phone,
           name: body.pushName || body.senderName || phone,

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Clock, MessageSquareText, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, Clock, MessageSquareText, Plus, Send, Sparkles, Trash2, X } from 'lucide-react';
 
 interface Keyword {
   id: string;
@@ -16,6 +16,7 @@ interface AutoReplyConfig {
   aiDebounceSec: number;
   welcome: { enabled: boolean; text: string };
   away: { enabled: boolean; start: string; end: string; days: number[]; text: string };
+  followup?: { text: string };
   keywords: Keyword[];
 }
 
@@ -205,6 +206,20 @@ export const AutoReplyPanel: React.FC<{ onClose: () => void; onToast?: (msg: str
                 <textarea className="input" rows={2} placeholder="Resposta" value={k.reply} onChange={(e) => setKw(k.id, { reply: e.target.value })} />
               </div>
             ))}
+          </section>
+
+          <section className="ar-card">
+            <span className="ar-switch-row" style={{ padding: 0 }}>
+              <span>
+                <strong>
+                  <Send size={14} /> Follow-up
+                </strong>
+                <small>
+                  Texto do botão Follow-up da conversa. Ele vai para o campo de mensagem, você ajusta e envia. Com a chave de IA em Conexões, a IA reescreve a partir deste modelo e do histórico do cliente. Use {'{nome}'} e {'{assunto}'} (o assunto que o cliente trouxe).
+                </small>
+              </span>
+            </span>
+            <textarea className="input" rows={3} value={cfg.followup?.text ?? ''} onChange={(e) => set({ followup: { text: e.target.value } })} />
           </section>
 
           <label className="ar-switch-row ar-card">

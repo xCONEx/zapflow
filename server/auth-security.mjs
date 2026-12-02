@@ -348,7 +348,8 @@ const MEMBER_PATHS = new Set(['/api/auth/logout-all', '/api/auth/change-password
 const isMemberPath = (path) => MEMBER_PATHS.has(path) || path === '/api/company-inbox' || path.startsWith('/api/company-inbox/');
 
 export function requireAuthMiddleware(req, res, next) {
-  // O Express casa rotas sem diferenciar maiúsculas: comparar o caminho cru deixava /API/... passar sem login.
+  // As rotas do Express não diferenciam maiúsculas: /API/bootstrap cai em /api/bootstrap.
+  // O filtro precisa enxergar o caminho do mesmo jeito, senão /API/... passa sem login.
   const path = req.path.toLowerCase();
   if (path !== '/api' && !path.startsWith('/api/')) return next();
   if (PUBLIC_API_PATHS.has(path) || path.startsWith('/api/checkout-hook/')) return next();
