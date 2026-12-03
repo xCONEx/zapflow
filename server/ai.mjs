@@ -47,8 +47,16 @@ export function upgradeModel(provider, model) {
   return m;
 }
 
-// Família GPT-5 e o-series (raciocínio) só aceitam max_completion_tokens e temperatura padrão.
-const isOpenAiReasoning = (model) => /^(gpt-5|o\d)/i.test(String(model || '').replace(/^openai\//, ''));
+// Da GPT-5 em diante (GPT-6, GPT-7…) e na série o (o1, o3, o4…) a OpenAI só aceita
+// max_completion_tokens e a temperatura padrão. GPT-3.5 e GPT-4 (4o, 4.1…) seguem com
+// max_tokens. Modelos sem número de versão logo após "gpt-" (ex.: gpt-oss no Ollama)
+// também seguem com max_tokens, que é o que os outros provedores aceitam.
+const isOpenAiReasoning = (model) => {
+  const m = String(model || '').trim().toLowerCase().replace(/^openai\//, '');
+  if (/^o\d/.test(m)) return true;
+  const gpt = m.match(/^gpt-(\d+)/);
+  return Boolean(gpt && Number(gpt[1]) >= 5);
+};
 
 export function formatFriendlyAiError(rawErr, provider = '', model = '') {
   const msg = String(rawErr || '').trim();

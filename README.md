@@ -338,6 +338,8 @@ ZapFlow OS é desenvolvido por [Matheus Mongarde](https://github.com/matheusmong
 
 - [@Isaaccelso](https://github.com/Isaaccelso): Docker e Dokploy ([PR #1](https://github.com/matheusmongarde/zapflow/pull/1)).
 - [@WalissonVinicius](https://github.com/WalissonVinicius): auditoria de bugs e segurança e as ideias de atendimento humano (IA que espera o cliente, pausa com o atendente, mídia na conversa) ([PRs #2 a #41](https://github.com/matheusmongarde/zapflow/pulls?q=is%3Apr+author%3AWalissonVinicius)).
+- [@euchicosousa](https://github.com/euchicosousa): achou o erro de `max_tokens` nos modelos novos da OpenAI, como o GPT-6 ([issue #46](https://github.com/matheusmongarde/zapflow/issues/46), 03/12/2026).
+- [@Verifiedlabs](https://github.com/Verifiedlabs): pesquisa de segurança e aviso responsável sobre o filtro de endereços internos ([issue #47](https://github.com/matheusmongarde/zapflow/issues/47), 03/12/2026).
 
 ### Dedicatória
 

@@ -4,6 +4,7 @@
  * Camada intel: dossiê multi-API, vínculo CRM, typos, mapa mental.
  */
 import { PUBLIC_API_CATALOG } from './api-catalog.mjs';
+import { safeFetch } from './net-guard.mjs';
 import { queryDataJudProcess } from './packs.mjs';
 import {
   fixTypos,
@@ -117,11 +118,11 @@ const DOMAIN_TLDS = ['.com', '.com.br', '.io', '.app', '.ai', '.dev', '.net', '.
 async function fetchPageMeta(url) {
   const started = Date.now();
   try {
-    const r = await fetch(url, {
-      method: 'GET',
+    // O nome vem da pergunta: só site público, conferindo cada redirecionamento.
+    const { res: r, url: finalUrl } = await safeFetch(url, {
       headers: { 'User-Agent': UA, Accept: 'text/html' },
-      redirect: 'follow',
       signal: AbortSignal.timeout(10000),
+      maxBytes: 2 * 1024 * 1024,
     });
     const html = await r.text();
     const pick = (re) => {
@@ -137,7 +138,7 @@ async function fetchPageMeta(url) {
     return {
       ok: r.ok,
       ms: Date.now() - started,
-      url: r.url || url,
+      url: finalUrl,
       title: title.slice(0, 160),
       desc: desc.slice(0, 320),
     };

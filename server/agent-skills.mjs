@@ -1,4 +1,5 @@
 // Curated skill instructions imported from Central and grounded in ZapFlow features.
+import { safeFetch } from './net-guard.mjs';
 export const AGENT_SKILL_INSTRUCTIONS = {
   '03-negociacao-whatsapp': 'Conduza com empatia e perguntas curtas. Entenda a necessidade antes de recomendar ou falar de preço. No WhatsApp, escreva em blocos breves, uma pergunta por vez. Não invente condições comerciais nem force reunião.',
   '04-quebra-de-objecoes': 'Classifique a mensagem como dúvida, receio ou recusa. Valide a preocupação, faça no máximo uma pergunta clara e não dê desconto automaticamente. Em recusa ou opt-out, encerre com respeito e não insista.',
@@ -89,14 +90,21 @@ export function parseGitHubSkillUrl(input) {
 
 export async function fetchGitHubSkill(input) {
   const { sourceUrl, rawUrl, fallbackName } = parseGitHubSkillUrl(input);
-  const response = await fetch(rawUrl, { signal: AbortSignal.timeout(10000), redirect: 'follow', headers: { Accept: 'text/plain' } });
-  if (!response.ok) throw new Error(`GitHub respondeu HTTP ${response.status} ao buscar ${rawUrl}.`);
-  const finalHost = new URL(response.url || rawUrl).hostname;
-  if (finalHost !== 'raw.githubusercontent.com' && finalHost !== 'github.com') {
-    throw new Error('Redirecionamento fora do GitHub bloqueado por segurança.');
+  // Cada redirecionamento é conferido antes de ser seguido: só GitHub e só endereço público.
+  let response;
+  try {
+    ({ res: response } = await safeFetch(rawUrl, {
+      signal: AbortSignal.timeout(10000),
+      headers: { Accept: 'text/plain' },
+      allowHosts: ['raw.githubusercontent.com', 'github.com'],
+      maxBytes: 64 * 1024,
+    }));
+  } catch (err) {
+    if (/grande demais/.test(err.message)) throw new Error('O arquivo excede o limite de 64 KB.');
+    if (/fora do permitido/.test(err.message)) throw new Error('Redirecionamento fora do GitHub bloqueado por segurança.');
+    throw err;
   }
-  const declaredSize = Number(response.headers.get('content-length') || 0);
-  if (declaredSize > 64 * 1024) throw new Error('O arquivo excede o limite de 64 KB.');
+  if (!response.ok) throw new Error(`GitHub respondeu HTTP ${response.status} ao buscar ${rawUrl}.`);
   const markdown = await response.text();
   if (new TextEncoder().encode(markdown).byteLength > 64 * 1024) throw new Error('O arquivo excede o limite de 64 KB.');
   const frontmatter = markdown.match(/^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/);
