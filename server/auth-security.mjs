@@ -224,6 +224,10 @@ export function securityHeadersMiddleware(req, res, next) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   res.setHeader('X-XSS-Protection', '0');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  // O SDK de rastreamento é carregado pelos sites dos clientes (outra origem); o resto fica só aqui.
+  res.setHeader('Cross-Origin-Resource-Policy', req.path === '/t/sdk.js' ? 'cross-origin' : 'same-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   if (isHttpsRequest(req)) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -234,11 +238,17 @@ export function securityHeadersMiddleware(req, res, next) {
       "base-uri 'self'",
       "object-src 'none'",
       "frame-ancestors 'none'",
+      "frame-src 'none'",
+      "form-action 'self'",
+      "manifest-src 'self'",
+      "worker-src 'self' blob:",
+      // Foto de catálogo e de perfil podem vir de qualquer site https; imagem não executa script.
       "img-src 'self' data: blob: https:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' data: https://fonts.gstatic.com",
-      "script-src 'self' 'unsafe-inline'",
-      "connect-src 'self' https: ws: wss:",
+      // Sem script inline: um XSS que escapar não consegue rodar código.
+      "script-src 'self'",
+      "connect-src 'self'",
       "media-src 'self' blob: data:",
     ].join('; ')
   );

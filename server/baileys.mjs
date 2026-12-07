@@ -33,15 +33,50 @@ const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const EXT = { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf', 'video/mp4': 'mp4' };
 
 /**
+ * O tipo que o remetente declara não vale nada: qualquer um manda um HTML dizendo que é PDF.
+ * Confere os primeiros bytes. Se não bate com o tipo declarado, o arquivo vira .bin (só download).
+ */
+const MAGIC = {
+  jpg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  webp: (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  pdf: (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
+  ogg: (b) => b.subarray(0, 4).toString('latin1') === 'OggS',
+  mp3: (b) => b.subarray(0, 3).toString('latin1') === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0),
+  m4a: (b) => b.subarray(4, 8).toString('latin1') === 'ftyp',
+};
+
+export function safeMediaExt(mimetype, buffer) {
+  const ext = EXT[String(mimetype || '').split(';')[0].trim().toLowerCase()];
+  if (!ext || !buffer || buffer.length < 12) return 'bin';
+  return MAGIC[ext](buffer) ? ext : 'bin';
+}
+
+/** Lê o download com limite real de bytes: o tamanho declarado na mensagem pode ser mentira. */
+async function readCapped(stream, max) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > max) {
+      stream.destroy?.();
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
  * Áudio, imagem e documento recebidos: salva o arquivo e devolve o texto e o meta da mensagem.
  * Áudio é transcrito se houver provedor em Conexões → Transcrição. Devolve null se não for mídia.
  */
-async function readIncomingMedia(m) {
+export async function readIncomingMedia(m, { download = downloadMediaMessage, mediaDir = MEDIA_DIR } = {}) {
   const msg = m.message;
   const doc = msg.documentMessage || msg.documentWithCaptionMessage?.message?.documentMessage;
-  const kind = msg.audioMessage ? 'audio' : msg.imageMessage ? 'image' : msg.videoMessage ? 'video' : doc ? 'document' : null;
+  const kind = msg.audioMessage ? 'audio' : msg.imageMessage ? 'image' : doc ? 'document' : null;
   if (!kind) return null;
-  const part = msg.audioMessage || msg.imageMessage || msg.videoMessage || doc;
+  const part = msg.audioMessage || msg.imageMessage || doc;
   const mimetype = String(part.mimetype || '');
   // Arquivo grande demais não é baixado (vai inteiro para a memória): fica o aviso na conversa.
   const size = Number(part.fileLength?.toString?.() ?? part.fileLength ?? 0);
@@ -49,12 +84,22 @@ async function readIncomingMedia(m) {
     const mb = Math.round(size / 1048576);
     return { text: `📎 ${part.fileName || 'Arquivo'} (${mb} MB): grande demais, veja no celular`, hasText: false, meta: {} };
   }
-  const buffer = await downloadMediaMessage(m, 'buffer', {});
-  fs.mkdirSync(MEDIA_DIR, { recursive: true });
-  const file = `wa_${String(m.key.id).replace(/[^\w-]/g, '')}.${EXT[mimetype.split(';')[0]] || 'bin'}`;
-  fs.writeFileSync(path.join(MEDIA_DIR, file), buffer);
+  const buffer = await readCapped(await download(m, 'stream', {}), MAX_MEDIA_BYTES);
+  const fileName = String(part.fileName || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120);
+  if (!buffer) return { text: `📎 ${fileName || 'Arquivo'}: grande demais, veja no celular`, hasText: false, meta: {} };
+  const KIND_EXT = { image: ['jpg', 'png', 'webp'], audio: ['ogg', 'mp3', 'm4a'], document: ['pdf', 'jpg', 'png', 'webp'] };
+  let ext = safeMediaExt(mimetype, buffer);
+  if (!KIND_EXT[kind].includes(ext)) ext = 'bin';
+  fs.mkdirSync(mediaDir, { recursive: true });
+  const file = `wa_${String(m.key.id).replace(/[^\w-]/g, '').slice(0, 80) || Date.now()}.${ext}`;
+  fs.writeFileSync(path.join(mediaDir, file), buffer);
   const url = `/api/media/${file}`;
-  const caption = String(part.caption || '').trim();
+  const caption = String(part.caption || '').trim().slice(0, 4000);
+
+  // Arquivo que não é o que diz ser (ex.: HTML fingindo ser foto ou áudio): nunca é exibido, só baixado.
+  if (ext === 'bin') {
+    return { text: caption || `📄 ${fileName || 'Arquivo recebido'} (formato não confirmado)`, hasText: Boolean(caption), meta: { fileUrl: url, fileName, unverified: true } };
+  }
 
   if (kind === 'audio') {
     let transcription = null;
@@ -66,8 +111,7 @@ async function readIncomingMedia(m) {
     return { text: transcription || '🎤 Áudio recebido (sem transcrição)', hasText: Boolean(transcription), meta: { audioUrl: url, transcription } };
   }
   if (kind === 'image') return { text: caption || '📷 Imagem recebida', hasText: Boolean(caption), meta: { imageUrl: url, caption } };
-  if (kind === 'video') return { text: caption || '🎬 Vídeo recebido', hasText: Boolean(caption), meta: { videoUrl: url, caption } };
-  return { text: caption || `📄 ${part.fileName || 'Documento recebido'}`, hasText: Boolean(caption), meta: { fileUrl: url, fileName: part.fileName || '' } };
+  return { text: caption || `📄 ${fileName || 'Documento recebido'}`, hasText: Boolean(caption), meta: { fileUrl: url, fileName } };
 }
 
 let sock = null;

@@ -280,7 +280,6 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
 <body>
   ${coverPage}
   ${sectionPages}
-  <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 220); });</script>
 </body>
 </html>`;
 }

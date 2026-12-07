@@ -212,6 +212,18 @@ export function localDate(d = new Date()) {
   return new Date(d).toLocaleDateString('en-CA', { timeZone: operationTimezone() });
 }
 
+/**
+ * Dia (AAAA-MM-DD) de um momento, no fuso da operação. Data que já vem pronta passa igual.
+ * Cortar o ISO em UTC (created_at.slice(0, 10)) joga para o dia seguinte das 21h à meia-noite de Brasília.
+ */
+export function localDay(value) {
+  if (value == null || value === '') return localDate();
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s.slice(0, 10) : localDate(d);
+}
+
 export function uid(prefix = 'id') {
   return `${prefix}_${crypto.randomBytes(6).toString('hex')}`;
 }

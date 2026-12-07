@@ -204,7 +204,6 @@ export function buildProposalPrintHtml(
     <div class="guia-corpo">${sections.corpo}</div>
     <div class="guia-rodape">${sections.rodape}</div>
   </div>
-  <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 220); });</script>
 </body>
 </html>`;
 }
@@ -215,5 +214,10 @@ export function openHtmlPrintWindow(html: string): boolean {
   win.document.open();
   win.document.write(html);
   win.document.close();
+  // A janela herda o CSP do sistema (sem script inline): quem imprime é o código daqui.
+  win.document.querySelectorAll('[data-imprimir]').forEach((b) => b.addEventListener('click', () => win.print()));
+  const imprimir = () => setTimeout(() => win.print(), 260);
+  if (win.document.readyState === 'complete') imprimir();
+  else win.addEventListener('load', imprimir, { once: true });
   return true;
 }

@@ -4,7 +4,7 @@
 // Agnóstico a segmento: funciona de loja online a serviços, agro ou food.
 // ============================================================================
 
-import { db, getSetting, setSetting, uid } from './db.mjs';
+import { db, getSetting, localDay, setSetting, uid } from './db.mjs';
 import { createFinancialEntry } from './finance-v3.mjs';
 import { getWhatsAppStatus, sendWhatsAppText } from './baileys.mjs';
 
@@ -1710,8 +1710,8 @@ export function receivePurchaseOrder(poId, { dueDate = null, markPaid = false, a
           origin_type: 'restock',
           origin_ref_id: po.id,
           amount: po.total_amount,
-          competence_date: now.slice(0, 10),
-          due_date: dueDate || now.slice(0, 10),
+          competence_date: localDay(now),
+          due_date: dueDate || localDay(now),
         },
         { actor }
       );

@@ -58,5 +58,8 @@ export async function startTestServer() {
   await api('/api/auth/setup', { method: 'POST', body: admin });
   if (!cookie) await api('/api/auth/login', { method: 'POST', body: { email: admin.email, password: admin.password } });
 
-  return { api, base, stop };
+  // Resposta HTTP crua (para conferir cabeçalhos), com a sessão do admin.
+  const raw = (p) => fetch(`${base}${p}`, { headers: { Cookie: cookie, Origin: base } });
+
+  return { api, raw, base, stop };
 }

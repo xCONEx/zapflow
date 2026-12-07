@@ -207,6 +207,24 @@ const SCREEN_META: Record<NavTab, { overline: string; title: string; subtitle: s
   pedagio: { overline: 'Comunidade', title: 'Pedágio', subtitle: '' },
 };
 
+/** Foto mandada pelo cliente chega borrada: ninguém é pego de surpresa por imagem imprópria na tela. */
+function ImagemRecebida({ src, alt, borrada }: { src: string; alt: string; borrada: boolean }) {
+  const [visivel, setVisivel] = useState(!borrada);
+  if (!visivel) {
+    return (
+      <button type="button" className="chat-img-oculta" onClick={() => setVisivel(true)} aria-label="Mostrar imagem recebida">
+        <img className="chat-img" src={src} alt="" aria-hidden="true" />
+        <span>Ver imagem</span>
+      </button>
+    );
+  }
+  return (
+    <a href={src} target="_blank" rel="noreferrer">
+      <img className="chat-img" src={src} alt={alt} />
+    </a>
+  );
+}
+
 export default function App() {
   const initialNav = useMemo(() => loadNavState(), []);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -2005,14 +2023,17 @@ export default function App() {
                                 {m.meta?.imageUrl ? (
                                   <div>
                                     {m.meta.caption && <div style={{ marginBottom: 4 }}>{m.meta.caption}</div>}
-                                    <a href={m.meta.imageUrl} target="_blank" rel="noreferrer">
-                                      <img className="chat-img" src={m.meta.imageUrl} alt={m.meta.caption || 'Foto enviada'} />
-                                    </a>
+                                    <ImagemRecebida src={m.meta.imageUrl} alt={m.meta.caption || 'Foto enviada'} borrada={isClient} />
                                   </div>
                                 ) : (m.meta as any)?.fileUrl ? (
-                                  <a href={(m.meta as any).fileUrl} target="_blank" rel="noreferrer">
-                                    {m.body}
-                                  </a>
+                                  <div>
+                                    <a href={(m.meta as any).fileUrl} download rel="noreferrer">
+                                      {m.body}
+                                    </a>
+                                    {(m.meta as any).unverified && (
+                                      <div className="arquivo-aviso">⚠️ Formato não confirmado. Só abra se conhecer quem mandou.</div>
+                                    )}
+                                  </div>
                                 ) : m.meta?.audioUrl ? (
                                   <VoiceMessagePlayer
                                     src={m.meta.audioUrl}
