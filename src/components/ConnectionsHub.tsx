@@ -170,6 +170,7 @@ const GROUP_ORDER = ['ia', 'whatsapp', 'agenda', 'midia', 'checkout', 'voz', 'tr
 const PROVIDER_MONOGRAM: Record<string, string> = {
   baileys: 'WA',
   evolution: 'Ev',
+  whatsmiau: 'Mi',
   meta: 'Me',
   zapi: 'ZA',
   anthropic: 'Cl',

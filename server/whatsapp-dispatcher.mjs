@@ -122,6 +122,27 @@ export async function sendWhatsAppTextUnified(phone, text, opts = {}) {
     }
   }
 
+  if (provider === 'whatsmiau') {
+    const cfg = getDecryptedConnectionConfig('whatsapp', 'whatsmiau');
+    if (!cfg.apiKey || !cfg.instancia) {
+      return { sent: false, provider: 'whatsmiau', reason: 'WhatsMiau incompleto: informe a API key e o nome da instância.' };
+    }
+    try {
+      const base = (cfg.url || 'https://api.whatsmiau.dev/v2').replace(/\/+$/, '');
+      const resp = await fetch(`${base}/message/sendText/${encodeURIComponent(cfg.instancia)}`, {
+        method: 'POST',
+        headers: { apikey: cfg.apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ number: digits, text: String(text) }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok) return { sent: false, provider: 'whatsmiau', reason: json?.message || json?.error || `WhatsMiau HTTP ${resp.status}` };
+      return { sent: true, provider: 'whatsmiau', official: false, waId: json?.key?.id || null };
+    } catch (err) {
+      return { sent: false, provider: 'whatsmiau', reason: err?.message || 'Erro WhatsMiau' };
+    }
+  }
+
   if (provider === 'uazapi') {
     const cfg = getDecryptedConnectionConfig('whatsapp', 'uazapi');
     if (!cfg.url || !cfg.token) {
@@ -339,7 +360,7 @@ export function registerWhatsAppWebhookRoutes(app, { onIncomingMessage }) {
       if (!fromMe && !notChat && phone && text && typeof onIncomingMessage === 'function') {
         await onIncomingMessage({
           phone,
-          name: body.pushName || body.senderName || phone,
+          name: body.pushName || body.data?.pushName || body.senderName || phone,
           text: String(text),
           waId: body.data?.key?.id || body.messageId || body.id || undefined,
           provider: getActiveWhatsAppProvider(),

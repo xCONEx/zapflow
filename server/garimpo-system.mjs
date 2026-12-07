@@ -131,6 +131,20 @@ export const CONNECTION_GROUPS = [
         ],
       },
       {
+        id: 'whatsmiau',
+        nome: 'WhatsMiau Cloud',
+        resumo: 'API de WhatsApp pelo modelo do WhatsApp Web, com rotas compatíveis com a Evolution. Não é a API oficial da Meta: o número pode ser bloqueado.',
+        naoOficial: true,
+        riscoBan: true,
+        badge: 'Não oficial · Risco de ban',
+        ondePegar: { texto: 'Documentação do WhatsMiau', link: 'https://whatsmiau.dev/docs' },
+        campos: [
+          { id: 'url', rotulo: 'URL base da API', tipo: 'url', opcional: true, exemplo: 'https://api.whatsmiau.dev/v2', dica: 'Deixe vazio para usar a nuvem do WhatsMiau (https://api.whatsmiau.dev/v2).' },
+          { id: 'apiKey', rotulo: 'API key', secreto: true, dica: 'Enviada no header apikey. Crie no painel do WhatsMiau.' },
+          { id: 'instancia', rotulo: 'Nome da instância (instanceName)', exemplo: 'zapflow' },
+        ],
+      },
+      {
         id: 'uazapi',
         nome: 'UAZAPI',
         resumo: 'API não oficial de WhatsApp por instância. Sujeita a bloqueio/banimento pela Meta.',
@@ -805,6 +819,7 @@ function buildConnectionsSummary(deps, req) {
     meta: [`${base}/api/whatsapp/webhook`],
     zapi: [generic],
     uazapi: [generic],
+    whatsmiau: [generic],
     waha: [generic],
   };
 

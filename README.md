@@ -113,9 +113,19 @@ Duas formas de conectar, em **Configurações → Conexões**:
 
 > ⚠️ **Baileys não é oficial.** Ele imita o WhatsApp Web e não tem aval da Meta: disparo em massa ou automação agressiva pode bloquear o número. Para CRM em produção use a API oficial; o QR serve para testar ou para volume baixo num número secundário.
 
-O mesmo webhook aceita payloads de Evolution, Z-API, UAZAPI e WAHA.
+O mesmo webhook aceita payloads de Evolution, Z-API, UAZAPI, WAHA e WhatsMiau.
 
 > 🔐 **O webhook tem token.** Sem a assinatura da Meta, a mensagem só entra se vier com o token secreto (`?token=zwh_...` na URL ou no header `X-ZapFlow-Token`). Copie a URL completa em **Conexões → WhatsApp** e cadastre no seu gateway. **Se você já usava Evolution, Z-API, UAZAPI ou WAHA, troque a URL cadastrada pela nova**, senão as mensagens param de chegar.
+
+#### WhatsMiau Cloud
+
+Gateway não oficial (modelo do WhatsApp Web, risco de bloqueio do número) com rotas compatíveis com a Evolution. Documentação: <https://whatsmiau.dev/docs>.
+
+1. No painel do WhatsMiau, crie uma API key e uma instância (o `instanceName`) e conecte o número pelo QR Code.
+2. No ZapFlow, em **Configurações → Conexões → WhatsApp → WhatsMiau Cloud**, informe a API key e o nome da instância. A URL base é opcional (padrão `https://api.whatsmiau.dev/v2`).
+3. Configure o webhook da instância (`POST /webhook/set/:instancia`) com a URL de Conexões (a que termina em `?token=...`), o evento `messages.upsert` e `enabled: true`. O WhatsMiau exige URL HTTPS pública: não funciona com `127.0.0.1`.
+
+Envio: `POST /message/sendText/:instancia` com o header `apikey`. Por enquanto o ZapFlow usa só texto: mídia recebida e botões do WhatsMiau não são tratados.
 
 **Autenticação do webhook:** a API oficial exige o **App Secret** preenchido em Conexões e a assinatura `X-Hub-Signature-256`. Os provedores genéricos exigem o segredo do ZapFlow: copie a URL com `?secret=...` mostrada em Conexões, ou envie o cabeçalho `X-ZapFlow-Secret`. Pedidos sem isso recebem `401`.
 
