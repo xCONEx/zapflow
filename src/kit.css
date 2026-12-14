@@ -1986,3 +1986,28 @@ html[data-theme='dark'] .dq-acao { background: #f4f4f5; color: #12141c; }
 .mapa-cartao-ficha { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin-top: 10px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--tinta-1); color: var(--fundo); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform 0.15s var(--mov-curva), opacity 0.15s; }
 .mapa-cartao-ficha:hover { opacity: 0.9; }
 .mapa-cartao-ficha:active { transform: scale(0.98); }
+
+/* ─── Central no tema escuro ─────────────────────────────────────────────────
+   O bloco "Central v2" (styles.css) fixa cores claras; aqui vão as do escuro. */
+[data-theme='dark'] .ct { --ct-fundo: #0e0f12; --ct-cartao: #1c1e24; --ct-fio: #2a2d35; background: var(--ct-fundo); }
+[data-theme='dark'] .ct-topo::before { background: rgb(14 15 18 / 0.82); }
+[data-theme='dark'] :is(.ct-pilulas button, .ct-redondo, .ct-mini-fila button):hover:not(:disabled):not(.is-on):not(.is-escuro) { background: #2a2d35; }
+[data-theme='dark'] :is(.ct-pilulas button.is-on, .ct-redondo.is-escuro, .ct-btn.is-escuro) { background: var(--tinta-1); border-color: var(--tinta-1); color: #111318; }
+[data-theme='dark'] :is(.ct-kpis > div + div, .ct-corpo .pg-resumo) { border-color: var(--ct-fio); }
+[data-theme='dark'] :is(.ct-tag, .ct-meta-trilho, .ct-funil-trilho) { background: #2a2d35; }
+[data-theme='dark'] .ct-tag.is-leve { background: #12301f; color: #6ee7a0; }
+[data-theme='dark'] .ct-tag.is-alerta { background: #3a2e12; color: #fbbf24; }
+[data-theme='dark'] .ct-tag.is-grave { background: #3b1618; color: #fca5a5; }
+[data-theme='dark'] .ct-meta-trilho > span:not(.is-batida) { background: var(--tinta-1); }
+[data-theme='dark'] .ct-anel-fundo { stroke: #2a2d35; }
+[data-theme='dark'] .ct-anel-valor:not(.is-batida) { stroke: var(--cor, var(--tinta-1)); }
+[data-theme='dark'] .ct-barras > span { background: repeating-linear-gradient(to top, #2a2d35 0 3px, transparent 3px 6px); }
+[data-theme='dark'] .ct-barras i { background: #3a3e48; }
+[data-theme='dark'] .ct-barras i.is-cheia { background: var(--cor, var(--tinta-1)); }
+[data-theme='dark'] .ct-comparar-trilho { background: repeating-linear-gradient(90deg, #2a2d35 0 4px, transparent 4px 7px); }
+[data-theme='dark'] .ct-comparar-trilho i { background: var(--cor, var(--tinta-1)); }
+[data-theme='dark'] :is(.ct-mini-fila button, .ct-kanban-col li button) { background: #23262e; }
+[data-theme='dark'] .ct-kanban-col { background: rgb(255 255 255 / 0.04); }
+[data-theme='dark'] .ct-kanban-col.is-destaque { background: var(--ct-cartao); box-shadow: 0 0 0 2px var(--tinta-1); }
+[data-theme='dark'] .ct-cartao-alerta { background: #2b2410; border-top-color: #4a3b12; color: #fcd34d; }
+[data-theme='dark'] .ct-corpo .pg-tabela .pg-linha.is-cabeca { background: transparent; }
